@@ -2,9 +2,9 @@
 
 Proyecto del curso **Estructuras de Datos**: simulación de la defensa de un corredor estratégico con dos grafos independientes, **GE** (red elevada de caminos, puentes y posiciones defensivas) y **GM** (laberinto inferior por el que avanza el convoy enemigo).
 
-El estado actual corresponde al corte de trabajo **“Aplicar la búsqueda en ambos mapas”**: ya están implementados el núcleo de Dijkstra, el servicio de rutas, el cálculo de peligro, la navegación reactiva del convoy y la presentación del tiempo de viaje.
+El estado actual corresponde al corte de trabajo **“Hacer correr la partida” (30 nov – 3 dic)**: además del núcleo de Dijkstra, el servicio de rutas, el peligro y la navegación reactiva del convoy, ya funcionan el reloj lógico, la cola de eventos, el presupuesto, las compras, las llegadas, los ataques, las recompensas y el snapshot para la interfaz.
 
-> Este repositorio todavía **no contiene la entrega final completa**. La sección [Estado frente al proyecto](#estado-frente-al-proyecto) detalla qué está implementado y qué falta.
+> Este repositorio todavía **no contiene la entrega final completa**. La sección [Estado frente al proyecto](#estado-frente-al-proyecto) detalla qué está implementado y qué falta. En particular, la verificación de finales corresponde al corte del 4–6 dic y todavía no está implementada.
 
 ---
 
@@ -32,6 +32,17 @@ Actualmente el proyecto permite:
 - Si la ruta implica retroceder, buscar una primera salida alternativa.
 - Permitir el retroceso cuando no exista alternativa.
 - Simular el avance del convoy y acumular el tiempo total.
+- Correr la partida con un **reloj lógico en segundos**.
+- Ordenar los eventos por **tiempo, prioridad y secuencia**.
+- Administrar **dinero disponible, reservado y gastado**.
+- Comprar soldados con reserva y confirmación de dinero.
+- Mantener el **HP individual** de cada máquina enemiga.
+- Compartir una **única posición** entre todas las máquinas vivas.
+- Programar **llegadas del convoy** a vértices y a la salida.
+- Ejecutar **ataques periódicos** de los soldados en torres.
+- Pagar **recompensas una sola vez** por cada máquina eliminada.
+- Entregar a la interfaz un **snapshot** completo del estado.
+- Exponer a Melisa las operaciones de presupuesto y reloj.
 - Ejecutar todas las pruebas sin necesidad de Pygame.
 
 ---
@@ -48,13 +59,24 @@ ProyectoGrafos/
 ├── modelo/
 │   ├── __init__.py
 │   ├── grafos.py                   # Clase Grafo para GE y GM
+│   ├── numeros.py                  # Validación de números finitos
 │   ├── entidades.py                # Defensor
 │   ├── peligro.py                  # Cálculo de peligro y pesos
+│   ├── catalogo.py                 # Costos, HP, daño, alcance y frecuencias
+│   ├── presupuesto.py              # Dinero, reservas e historial
+│   ├── unidades.py                 # Maquina, Convoy, Torre y Soldado
+│   ├── combate.py                  # Alcance, objetivos y ataques
 │   └── cargador.py                 # Vacío: carga JSON pendiente
 ├── servicios/
 │   ├── __init__.py
 │   ├── rutas.py                    # Servicio de rutas
 │   └── convoy.py                   # Navegación reactiva del convoy
+├── simulacion/
+│   ├── __init__.py
+│   ├── reloj.py                    # Reloj lógico en segundos
+│   ├── eventos.py                  # Cola de eventos por tiempo
+│   ├── estado.py                   # Snapshot para la interfaz
+│   └── partida.py                  # Motor de la partida
 ├── interfaz/
 │   ├── __init__.py
 │   ├── formato_ruta.py             # Presentación en texto
@@ -67,7 +89,13 @@ ProyectoGrafos/
 │   ├── test_peligro.py
 │   ├── test_rutas.py
 │   ├── test_convoy.py
-│   └── test_formato.py
+│   ├── test_formato.py
+│   ├── test_reloj.py
+│   ├── test_eventos.py
+│   ├── test_presupuesto.py
+│   ├── test_unidades.py
+│   ├── test_combate.py
+│   └── test_partida.py
 └── README.md
 ```
 
@@ -82,12 +110,20 @@ main.py
   │
   ├── interfaz/formato_ruta.py
   │
-  ├── servicios/convoy.py
-  │        └── servicios/rutas.py
-  │                  └── algoritmos/dijkstra.py
+  ├── simulacion/partida.py
+  │        ├── simulacion/reloj.py
+  │        ├── simulacion/eventos.py
+  │        ├── simulacion/estado.py
+  │        ├── modelo/unidades.py
+  │        ├── modelo/presupuesto.py
+  │        ├── modelo/combate.py
+  │        └── servicios/convoy.py
+  │                  └── servicios/rutas.py
+  │                            └── algoritmos/dijkstra.py
   │
   └── modelo/
            ├── grafos.py
+           ├── catalogo.py
            ├── entidades.py
            └── peligro.py
 ```
@@ -97,6 +133,8 @@ Reglas de dependencia:
 - `algoritmos/dijkstra.py` **no conoce** `Grafo`, puentes, peligro, interfaz ni Pygame.
 - `servicios/rutas.py` consume Dijkstra y traduce el grafo a pesos.
 - `servicios/convoy.py` consume el servicio de rutas, no Dijkstra directamente.
+- `simulacion/partida.py` coordina el reloj, los eventos, el presupuesto, las unidades, el combate y el servicio de convoy.
+- `modelo/` guarda el dominio compartido; no imprime ni dibuja.
 - `interfaz/` solo formatea y muestra resultados.
 - `pruebas/` verifica cada capa sin ejecutar Pygame.
 
@@ -424,11 +462,286 @@ Sin ruta:
 Sin ruta disponible
 ```
 
-> La integración con Pygame todavía no dibuja estos datos en el mapa. El tiempo ya está disponible en `ResultadoRuta.tiempo` y en el formateador.
+> La integración con Pygame todavía no dibuja estos datos en el mapa. El tiempo ya está disponible en `ResultadoRuta.tiempo` y en el formateador. Para la partida, la interfaz consume `MotorPartida.snapshot()`.
 
 ---
 
-## 9. Algoritmos existentes
+## 9. Simulación de la partida (30 nov – 3 dic)
+
+Este corte agrega una capa de simulación sobre las rutas. El motor no dibuja: coordina el tiempo y entrega datos.
+
+```text
+simulacion/partida.py
+    ├── simulacion/reloj.py
+    ├── simulacion/eventos.py
+    ├── simulacion/estado.py
+    ├── modelo/unidades.py
+    ├── modelo/presupuesto.py
+    ├── modelo/combate.py
+    └── servicios/convoy.py
+```
+
+### 9.1 `simulacion/reloj.py`
+
+```python
+class Reloj:
+    def __init__(self, tiempo_inicial=0.0): ...
+    @property
+    def tiempo(self): ...
+    def avanzar_a(self, nuevo_tiempo): ...
+```
+
+- El tiempo se maneja en segundos.
+- El reloj solo avanza.
+- Rechaza tiempos negativos, infinitos o booleanos.
+- Un intento de retroceder lanza `ValueError`.
+
+### 9.2 `simulacion/eventos.py`
+
+```python
+class Evento(NamedTuple):
+    tiempo: float
+    prioridad: int
+    secuencia: int
+    tipo: str
+    datos: dict | None
+
+class ColaEventos:
+    def programar(self, tiempo, tipo, datos=None, prioridad=..., tiempo_actual=None): ...
+    def cima(self): ...
+    def siguiente(self): ...
+    def vacia(self): ...
+```
+
+Orden interno:
+
+```text
+(tiempo, prioridad, secuencia)
+```
+
+La secuencia es única y evita empates indeterminados.
+
+Prioridades del corte:
+
+| Prioridad | Constante | Evento |
+|---|---|---|
+| 0 | `PRIORIDAD_ATAQUE` | Ataque |
+| 1 | `PRIORIDAD_LLEGADA` | Llegada del convoy |
+| 2 | `PRIORIDAD_SALIDA` | Salida |
+| 3 | `PRIORIDAD_COMPRA` | Compra |
+| 4 | `PRIORIDAD_TIEMPO` | Límite de tiempo |
+| 5 | `PRIORIDAD_EXTERNO` | Evento de Antonio o Melisa |
+
+La cola rechaza eventos programados en el pasado.
+
+### 9.3 `modelo/presupuesto.py`
+
+```python
+class Presupuesto:
+    def reservar(self, monto, motivo, referencia=None, tiempo=None): ...
+    def confirmar(self, id_reserva, tiempo=None): ...
+    def liberar(self, id_reserva, tiempo=None): ...
+    def ingresar(self, monto, motivo, tiempo=None, referencia=None): ...
+    def estado(self): ...
+```
+
+Reglas:
+
+- `disponible` y `reservado` siempre están separados.
+- Una reserva descuenta del disponible.
+- Confirmar convierte la reserva en gasto.
+- Liberar devuelve el dinero al disponible.
+- Las recompensas entran con `ingresar`.
+- Nunca se permite saldo negativo.
+- Cada movimiento queda en el historial con tiempo, tipo, monto, saldos, motivo y referencia.
+
+Melisa usa esta misma API para autorizar dinero, mientras su reserva de plazas sigue siendo responsabilidad de ella.
+
+### 9.4 `modelo/catalogo.py`
+
+Los valores numéricos están fuera de la lógica:
+
+- costo de cada tipo de soldado;
+- daño, alcance base y frecuencia;
+- HP y recompensa de cada tipo de máquina;
+- `BETA_ALTURA`;
+- `LIMITE_TIEMPO`.
+
+Valores provisionales actuales:
+
+| Soldado | Costo | Daño | Alcance | Frecuencia |
+|---|---:|---:|---:|---:|
+| Infantería | 100 | 10 | 5 | 1.0 |
+| Francotirador | 300 | 50 | 20 | 0.5 |
+| Artillero | 500 | 100 | 15 | 0.2 |
+
+| Máquina | HP | Recompensa |
+|---|---:|---:|
+| Tanque | 200 | 150 |
+| Camión | 100 | 100 |
+| Soldado robot | 50 | 50 |
+
+Cuando el enunciado fije la tabla oficial, solo se ajusta este archivo.
+
+### 9.5 `modelo/unidades.py`
+
+- `Maquina`: ID, tipo, HP máximo, HP actual, recompensa y estado vivo.
+  - `recibir_dano(dano)` devuelve `True` solo la primera vez que muere.
+- `Convoy`: lista de máquinas y **una sola posición** compartida.
+  - `iniciar_tramo`, `terminar_tramo` y `posicion_en(tiempo, grafo)`.
+  - `posicion_en` interpola x, y y progreso dentro de un corredor.
+- `Torre`: vértice, altura, capacidad y soldados.
+  - `agregar` devuelve `False` si está llena.
+- `Soldado`: tipo, daño, alcance base, frecuencia y torre asignada.
+
+Ninguna máquina guarda su propia posición: todas las vivas usan la del convoy.
+
+### 9.6 `modelo/combate.py`
+
+```python
+def alcance_efectivo(soldado, torre, beta=0.0): ...
+def enemigos_en_alcance(convoy, grafo, torre, alcance, tiempo): ...
+def seleccionar_objetivo(enemigos): ...
+def aplicar_ataque(soldado, torre, convoy, grafo, tiempo, beta=0.0): ...
+```
+
+Reglas:
+
+- `Ref = Rbase * (1 + beta * altura)`.
+- Infantería y francotirador atacan a la máquina viva con menor HP.
+- Empate por ID.
+- Artillero daña a todas las vivas en alcance.
+- Una máquina muerta no recibe más ataques.
+- El ataque usa la posición interpolada del convoy en el instante del evento.
+- `aplicar_ataque` devuelve las máquinas que murieron; el motor paga la recompensa.
+
+### 9.7 `simulacion/partida.py`
+
+```python
+motor = MotorPartida(
+    grafo=gm,
+    convoy=convoy,
+    torres=[torre],
+    presupuesto=presupuesto,
+)
+motor.programar_compra("infanteria", 0.5)
+motor.correr()
+estado = motor.snapshot()
+```
+
+Métodos principales:
+
+| Método | Qué hace |
+|---|---|
+| `programar_evento(tiempo, tipo, datos=None, prioridad=None)` | Programa un evento, incluido uno externo |
+| `registrar_manejador(tipo, funcion)` | Registra `funcion(motor, evento)` |
+| `reservar_dinero(monto, motivo, referencia=None, tiempo=None)` | Reserva dinero para una operación |
+| `confirmar_reserva(id_reserva, tiempo=None)` | Convierte la reserva en gasto |
+| `liberar_reserva(id_reserva, tiempo=None)` | Devuelve la reserva al disponible |
+| `comprar_soldado(tipo, tiempo=None, torre=None)` | Reserva, confirma, crea y opcionalmente ubica al soldado |
+| `programar_compra(tipo, tiempo, torre=None)` | Programa una compra como evento |
+| `incorporar_soldado(soldado, torre, tiempo=None)` | Ubica al soldado y programa sus ataques |
+| `agregar_torre(torre)` | Agrega una torre durante la partida |
+| `iniciar()` | Programa el límite, los ataques y el primer tramo |
+| `ejecutar(max_eventos=10000, hasta=None)` | Procesa la cola |
+| `correr(hasta=None)` | Inicia y ejecuta |
+| `snapshot()` | Devuelve `EstadoPartida` para la interfaz |
+
+Flujo del convoy:
+
+1. En la entrada se calcula la ruta con `ServicioConvoy`.
+2. Se toma el primer corredor.
+3. Se programa la llegada en `tiempo + tiempo_del_tramo`.
+4. Al llegar, se actualiza la posición y se registra el evento.
+5. Si es la salida, el motor se detiene con motivo `"en la salida"`.
+6. Si no, se recalcula la ruta y se repite.
+
+No se recalcula a mitad de corredor.
+
+Flujo de ataques:
+
+1. Cada soldado en torre programa un ataque en `1 / frecuencia`.
+2. Al ejecutarse, se calcula su alcance efectivo.
+3. Se buscan enemigos vivos en alcance.
+4. Se aplica el daño.
+5. Cada baja paga su recompensa una sola vez.
+6. Se reprograma el siguiente ataque si la partida sigue activa.
+
+Cierre de este corte:
+
+- El motor se detiene si llega a la salida, si no quedan máquinas, si no hay ruta o si se alcanza el límite.
+- `resultado` queda en `None`: **no se declara ganador ni perdedor**.
+- `motivo_cierre` explica la causa.
+- La verificación de finales y desempates queda para el corte del 4–6 dic.
+
+### 9.8 Datos para Antonio y Melisa
+
+Antonio consume:
+
+```python
+estado = motor.snapshot()
+```
+
+`EstadoPartida` contiene:
+
+- `tiempo`;
+- `convoy`: posición, vértice, origen, destino, progreso, x, y y tramo;
+- `maquinas`: ID, tipo, HP actual, HP máximo, recompensa y viva;
+- `torres`: vértice, altura, capacidad, ocupación y soldados;
+- `presupuesto`: disponible, reservado, gastado y total;
+- `resultado`;
+- `ultimos_eventos`;
+- `motivo_cierre`.
+
+Antonio también puede programar eventos sin tocar el motor:
+
+```python
+motor.programar_evento(
+    12.5,
+    "REPARACION_PUENTE",
+    {"puente": "P1"},
+)
+```
+
+Melisa consume:
+
+```python
+motor.reloj.tiempo
+motor.reservar_dinero(...)
+motor.confirmar_reserva(...)
+motor.liberar_reserva(...)
+motor.programar_evento(...)
+```
+
+### 9.9 Salida de la demostración
+
+`python main.py` incluye una partida corta:
+
+```text
+Partida 30 nov - 3 dic
+Tiempo final: 10.00 s
+Motivo de cierre: sin maquinas
+Convoy: I (6.00, 5.60), progreso=0.7
+Máquinas:
+  M1 (tanque): 0/200 HP
+  M2 (camion): 0/100 HP
+Presupuesto:
+  disponible=1150.00, gastado=100.00, reservado=0.00
+Eventos:
+  t=0.00 TRAMO: Convoy sale de E hacia I
+  t=0.50 COMPRA: Soldado S1 (infanteria) comprado por 100.00
+  t=3.00 LLEGADA: Convoy llegó a I
+  t=3.00 TRAMO: Convoy sale de I hacia S
+  t=5.00 ATAQUE: A1 atacó desde T1
+  t=5.00 BAJA: M2 eliminada; recompensa 100.00
+  t=10.00 ATAQUE: A1 atacó desde T1
+  t=10.00 BAJA: M1 eliminada; recompensa 150.00
+  t=10.00 FIN: sin maquinas
+```
+
+---
+
+## 10. Algoritmos existentes
 
 ### `algoritmos/dijkstra.py`
 
@@ -457,7 +770,7 @@ arbol, distancia = Prim(ge, "B")
 
 ---
 
-## 10. Ejecución
+## 11. Ejecución
 
 ### Requisitos
 
@@ -494,7 +807,8 @@ La demo muestra:
 - ruta inicial del laberinto;
 - cálculo de peligro;
 - ruta del convoy con peligro;
-- simulación del convoy y tiempo total.
+- simulación del convoy y tiempo total;
+- partida con reloj, compra, llegadas, ataques, HP, recompensas y snapshot.
 
 ### Pruebas automáticas
 
@@ -505,7 +819,7 @@ python -m unittest discover -s pruebas -t . -v
 Resultado esperado:
 
 ```text
-Ran 29 tests in 0.002s
+Ran 94 tests in 0.003s
 OK
 ```
 
@@ -526,7 +840,7 @@ Esta demo es independiente del modelo y solo sirve como práctica de Pygame.
 
 ---
 
-## 11. Uso desde código
+## 12. Uso desde código
 
 ### Ruta mínima en GM
 
@@ -594,9 +908,66 @@ for vertice, decision in historial:
     print(vertice, decision.siguiente, decision.motivo)
 ```
 
+### Presupuesto y compras
+
+```python
+from modelo.presupuesto import Presupuesto
+
+presupuesto = Presupuesto(1000)
+id_reserva = presupuesto.reservar(500, "Vuelo", referencia="OPERACION-1")
+presupuesto.confirmar(id_reserva)
+presupuesto.ingresar(150, "Recompensa por M1")
+
+print(presupuesto.estado())
+```
+
+### Correr una partida
+
+```python
+from modelo.grafos import Grafo
+from modelo.presupuesto import Presupuesto
+from modelo.unidades import Convoy, Maquina, Soldado, Torre
+from simulacion.partida import MotorPartida
+
+gm = Grafo("GM")
+gm.agregar_vertice("E", 0, 0, "entrada")
+gm.agregar_vertice("I", 6, 0, "interseccion")
+gm.agregar_vertice("S", 6, 8, "salida")
+gm.agregar_corredor("C1", "E", "I", longitud=6, velocidad=2)
+gm.agregar_corredor("C2", "I", "S", longitud=20, velocidad=2)
+
+torre = Torre(
+    "T1",
+    "I",
+    altura=2,
+    capacidad=3,
+    soldados=[Soldado.desde_tipo("A1", "artillero")],
+)
+convoy = Convoy(
+    [
+        Maquina.desde_tipo("M1", "tanque"),
+        Maquina.desde_tipo("M2", "camion"),
+    ],
+    "E",
+)
+
+motor = MotorPartida(
+    gm,
+    convoy,
+    torres=[torre],
+    presupuesto=Presupuesto(1000),
+)
+motor.programar_compra("infanteria", 0.5)
+motor.correr()
+
+estado = motor.snapshot()
+print(estado.tiempo, estado.motivo_cierre)
+print(estado.presupuesto)
+```
+
 ---
 
-## 12. Pruebas incluidas
+## 13. Pruebas incluidas
 
 | Archivo | Cobertura |
 |---|---|
@@ -605,44 +976,49 @@ for vertice, decision in historial:
 | `test_rutas.py` | Ruta inicial GM, rutas GE por medio, estado de puente, destrucción y reparación, peligro, tiempo vs costo, vértices inválidos |
 | `test_convoy.py` | Ruta normal, primera salida alternativa, retroceso permitido, avance, simulación, salida, sin ruta |
 | `test_formato.py` | Tiempo de viaje, estado de puente y mensaje sin ruta |
+| `test_reloj.py` | Inicio, avance, retroceso rechazado y valores inválidos |
+| `test_eventos.py` | Orden por tiempo, prioridad y secuencia; eventos pasados rechazados |
+| `test_presupuesto.py` | Reserva, confirmación, liberación, ingreso, historial y saldo no negativo |
+| `test_unidades.py` | HP, muerte única, torres, capacidad, posición compartida e interpolación |
+| `test_combate.py` | Alcance efectivo, menor HP, empate por ID, artillero en área y fuera de alcance |
+| `test_partida.py` | Llegadas, ataques antes de salida, recompensas, compras, snapshot y límite de tiempo |
 
-Total: **29 pruebas**.
+Total: **94 pruebas**.
 
 ---
 
-## 13. Estado frente al proyecto
+## 14. Estado frente al proyecto
 
 | Sección del PDF | Estado actual |
 |---|---|
 | 3. Representación de GE y GM | Implementada en lo esencial |
 | 4. Selección de torres y cobertura | No implementada |
-| 5. Soldados, combate y torres | No implementado |
-| 6. Convoy, peligro y navegación reactiva | Peligro y navegación base implementados; faltan unidades y combate |
-| 7. Transporte terrestre y búsqueda de caminos | Dijkstra implementado; falta el resto del transporte |
+| 5. Soldados, combate y torres | Base implementada: HP, daño, alcance, frecuencia y ataques. Falta la selección y el transporte de soldados |
+| 6. Convoy, peligro y navegación reactiva | Peligro, navegación, llegadas, ataques y recompensas implementados |
+| 7. Transporte terrestre y búsqueda de caminos | Dijkstra, presupuesto y compras implementados; falta el transporte |
 | 8. Puentes dinámicos | Destrucción y reparación básicas; falta reconstrucción temporizada con personas |
 | 9. Transporte aéreo | No implementado |
-| 10. Presupuesto y recursos | No implementado |
-| 11. Reloj lógico y eventos | No implementado |
+| 10. Presupuesto y recursos | Implementado: disponible, reservado, gastado e historial |
+| 11. Reloj lógico y eventos | Implementado: reloj, cola de eventos y motor de partida |
 | 12. Persistencia JSON | `modelo/cargador.py` está vacío |
-| 13. Interfaz Pygame integrada | No implementada; solo hay una práctica aislada |
+| 13. Interfaz Pygame integrada | No implementada; el motor ya entrega `snapshot()` |
 | 14. Entregables y documentación | Parcial; falta documentación completa, escenarios JSON, video y comentarios en inglés |
 
 ### Fuera del alcance de este corte
 
-- Selección completa de torres.
-- Combate real.
-- Compra de soldados y presupuesto.
-- Capacidad y reservas de torres.
+- Selección de torres y cobertura.
+- Combate completo con todas las reglas de torres.
+- Reserva de plazas en torres (responsabilidad de Melisa).
 - Transporte terrestre y aéreo completo.
 - Reconstrucción temporizada de puentes.
-- Simulación total con reloj, eventos y condiciones de victoria.
+- Verificación de finales y desempates (corte del 4–6 dic).
 - Carga de escenarios JSON.
 - Dibujo del tiempo dentro de una ventana Pygame.
 - Manual de usuario y manual técnico.
 
 ---
 
-## 14. Decisiones de diseño
+## 15. Decisiones de diseño
 
 - **Dijkstra separado del modelo:** el núcleo recibe solo una función de vecinos con pesos. Esto permite probarlo sin grafos del proyecto.
 - **Servicio de rutas como adaptador:** traduce medio, puentes y peligro a pesos.
@@ -652,18 +1028,26 @@ Total: **29 pruebas**.
 - **Navegación reactiva:** el convoy recalcula en cada vértice y solo recibe el primer corredor.
 - **Retroceso:** primero se buscan alternativas; si no existen, se permite volver.
 - **Presentación separada:** los servicios no imprimen ni dibujan; la interfaz formatea.
+- **Simulación separada:** el motor no importa Pygame; la interfaz consume `snapshot()`.
+- **Reloj y cola de eventos:** el orden es tiempo, prioridad y secuencia. Así los ataques se resuelven antes que la salida y el límite.
+- **Dinero reservado:** una compra reserva, confirma y solo entonces crea al soldado. Melisa usa la misma API para autorizar gastos.
+- **HP por máquina, posición por convoy:** cada máquina conserva su daño, pero todas las vivas comparten la posición del convoy.
+- **Recompensa en la muerte:** `recibir_dano` devuelve `True` solo la primera vez, así la recompensa se paga una sola vez.
+- **Catálogo externo:** costos, HP, daño y frecuencias viven en `modelo/catalogo.py` y no en la lógica.
+- **Finales pendientes:** el motor se detiene y deja `resultado=None`; no declara ganador ni perdedor en este corte.
 - **Sin librerías de grafos:** no se usa NetworkX ni similares.
 - **Unidades:** distancias, velocidades y tiempos se manejan en unidades consistentes; el tiempo se muestra en segundos con dos decimales.
 
 ---
 
-## 15. Pendientes técnicos inmediatos
+## 16. Pendientes técnicos inmediatos
 
-1. Integrar el tiempo y las rutas en Pygame.
-2. Implementar la carga de escenarios JSON.
-3. Agregar validación global del escenario: exactamente una base, entrada y salida existentes, conectividad GM.
-4. Implementar la selección de torres con cobertura y puntuación `S(p)`.
-5. Modelar torres, soldados, capacidad y combate.
-6. Implementar el reloj lógico y los eventos.
-7. Migrar los comentarios a inglés para cumplir la entrega final.
-8. Ampliar la documentación y agregar los escenarios JSON de ejemplo.
+1. Verificar los finales del corte 4–6 dic: eliminación total, llegada viva, resistencia hasta 300 s y desempates.
+2. Integrar el snapshot y las rutas en Pygame.
+3. Implementar la carga de escenarios JSON.
+4. Agregar validación global del escenario: exactamente una base, entrada y salida existentes, conectividad GM.
+5. Implementar la selección de torres con cobertura y puntuación `S(p)`.
+6. Completar el transporte de soldados y las reservas de plazas con Melisa.
+7. Programar la reparación temporizada de puentes con Antonio.
+8. Migrar los comentarios a inglés para cumplir la entrega final.
+9. Ampliar la documentación y agregar los escenarios JSON de ejemplo.

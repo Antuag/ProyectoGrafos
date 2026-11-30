@@ -6,8 +6,11 @@ from interfaz.formato_ruta import (
 )
 from modelo.entidades import Defensor
 from modelo.grafos import Grafo
+from modelo.presupuesto import Presupuesto
+from modelo.unidades import Convoy, Maquina, Soldado, Torre
 from servicios.convoy import ServicioConvoy
 from servicios.rutas import ServicioRutas
+from simulacion.partida import MotorPartida
 
 
 def demostrar_ge():
@@ -91,7 +94,72 @@ def demostrar_gm():
         )
 
 
+def demostrar_partida():
+    gm = Grafo("GM")
+    gm.agregar_vertice("E", 0, 0, "entrada")
+    gm.agregar_vertice("I", 6, 0, "interseccion")
+    gm.agregar_vertice("S", 6, 8, "salida")
+    gm.agregar_corredor("C1", "E", "I", longitud=6, velocidad=2)
+    gm.agregar_corredor("C2", "I", "S", longitud=20, velocidad=2)
+
+    torre = Torre(
+        "T1",
+        "I",
+        altura=2,
+        capacidad=3,
+        soldados=[Soldado.desde_tipo("A1", "artillero")],
+    )
+    convoy = Convoy(
+        [
+            Maquina.desde_tipo("M1", "tanque"),
+            Maquina.desde_tipo("M2", "camion"),
+        ],
+        "E",
+    )
+    presupuesto = Presupuesto(1000)
+
+    motor = MotorPartida(
+        gm,
+        convoy,
+        torres=[torre],
+        presupuesto=presupuesto,
+    )
+    motor.programar_compra("infanteria", 0.5)
+    motor.correr()
+
+    estado = motor.snapshot()
+    print("Partida 30 nov - 3 dic")
+    print(f"Tiempo final: {estado.tiempo:.2f} s")
+    print(f"Motivo de cierre: {estado.motivo_cierre}")
+    print(
+        "Convoy: "
+        f"{estado.convoy['vertice']} "
+        f"({estado.convoy['x']:.2f}, {estado.convoy['y']:.2f}), "
+        f"progreso={estado.convoy['progreso']}"
+    )
+    print("Máquinas:")
+    for maquina in estado.maquinas:
+        print(
+            f"  {maquina['id']} ({maquina['tipo']}): "
+            f"{maquina['hp_actual']:.0f}/{maquina['hp_maximo']:.0f} HP"
+        )
+    print("Presupuesto:")
+    print(
+        f"  disponible={estado.presupuesto['disponible']:.2f}, "
+        f"gastado={estado.presupuesto['gastado']:.2f}, "
+        f"reservado={estado.presupuesto['reservado']:.2f}"
+    )
+    print("Eventos:")
+    for evento in estado.ultimos_eventos:
+        print(
+            f"  t={evento['tiempo']:.2f} {evento['tipo']}: "
+            f"{evento['detalle']}"
+        )
+
+
 if __name__ == "__main__":
     demostrar_ge()
     print("\n" + "=" * 50 + "\n")
     demostrar_gm()
+    print("\n" + "=" * 50 + "\n")
+    demostrar_partida()

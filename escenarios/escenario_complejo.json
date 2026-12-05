@@ -1,0 +1,107 @@
+{
+  "GE": {
+    "posiciones": [
+      { "id": "Base", "tipo": "base", "x": 2, "y": 7 },
+      { "id": "Helipuerto", "tipo": "helipuerto", "x": 2, "y": 11 },
+      { "id": "Cruce", "tipo": "transito", "x": 5, "y": 7 },
+      { "id": "Norte", "tipo": "transito", "x": 8, "y": 11 },
+      { "id": "Sur", "tipo": "transito", "x": 8, "y": 3 },
+      { "id": "Chipre", "tipo": "candidato", "x": 7, "y": 9, "radio": 4, "altura": 2 },
+      { "id": "Catedral", "tipo": "candidato", "x": 10, "y": 8, "radio": 4, "altura": 1 },
+      { "id": "Los Yarumos", "tipo": "candidato", "x": 12, "y": 4, "radio": 3.5, "altura": 3 },
+      { "id": "Recinto del Pensamiento", "tipo": "candidato", "x": 15, "y": 9, "radio": 4, "altura": 2 },
+      { "id": "Monumento a los Colonizadores", "tipo": "candidato", "x": 17, "y": 4, "radio": 3, "altura": 1 },
+      { "id": "Nevado del Ruiz", "tipo": "candidato", "x": 19, "y": 12, "radio": 10, "altura": 4 }
+    ],
+    "conexiones": [
+      {
+        "id": "Camino base", "origen": "Base", "destino": "Cruce", "tipo": "camino",
+        "tiempos": { "pie": 3, "moto": 1 }
+      },
+      {
+        "id": "Pista", "origen": "Base", "destino": "Helipuerto", "tipo": "camino",
+        "tiempos": { "pie": 2 }
+      },
+      {
+        "id": "P1", "origen": "Cruce", "destino": "Chipre", "tipo": "puente",
+        "tiempos": { "pie": 3, "moto": 1 }, "resistencia_maxima": 2,
+        "reparacion": { "duracion": 10, "personas": 2 }
+      },
+      {
+        "id": "Bajada", "origen": "Cruce", "destino": "Sur", "tipo": "camino",
+        "tiempos": { "pie": 4, "moto": 2 }
+      },
+      {
+        "id": "Sendero norte", "origen": "Chipre", "destino": "Norte", "tipo": "camino",
+        "tiempos": { "pie": 2 }
+      },
+      {
+        "id": "Loma", "origen": "Chipre", "destino": "Catedral", "tipo": "camino",
+        "tiempos": { "pie": 3, "moto": 1 }
+      },
+      {
+        "id": "Cresta", "origen": "Norte", "destino": "Catedral", "tipo": "camino",
+        "tiempos": { "pie": 4 }
+      },
+      {
+        "id": "Valle", "origen": "Sur", "destino": "Los Yarumos", "tipo": "camino",
+        "tiempos": { "pie": 3, "moto": 1 }
+      },
+      {
+        "id": "P2", "origen": "Catedral", "destino": "Recinto del Pensamiento", "tipo": "puente",
+        "tiempos": { "pie": 4, "moto": 2 }, "resistencia_maxima": 1,
+        "reparacion": { "duracion": 12, "personas": 3 }
+      },
+      {
+        "id": "Ladera", "origen": "Catedral", "destino": "Los Yarumos", "tipo": "camino",
+        "tiempos": { "pie": 4, "moto": 2 }
+      },
+      {
+        "id": "Costa", "origen": "Los Yarumos", "destino": "Monumento a los Colonizadores", "tipo": "camino",
+        "tiempos": { "pie": 5, "moto": 2 }
+      },
+      {
+        "id": "Acantilado", "origen": "Recinto del Pensamiento", "destino": "Monumento a los Colonizadores", "tipo": "camino",
+        "tiempos": { "pie": 6 }
+      }
+    ]
+  },
+  "GM": {
+    "posiciones": [
+      { "id": "Entrada", "tipo": "entrada", "x": 1, "y": 3 },
+      { "id": "G1", "tipo": "interseccion", "x": 5, "y": 4 },
+      { "id": "G2", "tipo": "interseccion", "x": 6, "y": 10 },
+      { "id": "G3", "tipo": "interseccion", "x": 9, "y": 6 },
+      { "id": "G4", "tipo": "interseccion", "x": 11, "y": 10 },
+      { "id": "G5", "tipo": "interseccion", "x": 13, "y": 6 },
+      { "id": "G6", "tipo": "interseccion", "x": 14, "y": 2 },
+      { "id": "G7", "tipo": "interseccion", "x": 17, "y": 7 },
+      { "id": "Salida", "tipo": "salida", "x": 20, "y": 6 }
+    ],
+    "conexiones": [
+      { "id": "C1", "origen": "Entrada", "destino": "G1", "longitud": 5, "velocidad": 0.1 },
+      { "id": "C2", "origen": "Entrada", "destino": "G2", "longitud": 8, "velocidad": 0.1 },
+      { "id": "C3", "origen": "G1", "destino": "G3", "longitud": 5, "velocidad": 0.1 },
+      { "id": "C4", "origen": "G2", "destino": "G3", "longitud": 5, "velocidad": 0.1 },
+      { "id": "C5", "origen": "G2", "destino": "G4", "longitud": 5, "velocidad": 0.1 },
+      { "id": "C6", "origen": "G3", "destino": "G5", "longitud": 4, "velocidad": 0.1 },
+      { "id": "C7", "origen": "G4", "destino": "G5", "longitud": 5, "velocidad": 0.1 },
+      { "id": "C8", "origen": "G1", "destino": "G6", "longitud": 9, "velocidad": 0.1 },
+      { "id": "C9", "origen": "G6", "destino": "G5", "longitud": 4, "velocidad": 0.1 },
+      { "id": "C10", "origen": "G5", "destino": "G7", "longitud": 4, "velocidad": 0.1 },
+      { "id": "C11", "origen": "G6", "destino": "G7", "longitud": 6, "velocidad": 0.1 },
+      { "id": "C12", "origen": "G7", "destino": "Salida", "longitud": 3, "velocidad": 0.1 },
+      { "id": "C13", "origen": "G4", "destino": "G7", "longitud": 7, "velocidad": 0.1 }
+    ]
+  },
+  "soldados_iniciales": { "infanteria": 5, "francotirador": 2, "artillero": 2 },
+  "convoy": { "tanque": 4, "camion": 4, "soldado_robot": 4 },
+  "configuracion": {
+    "presupuesto_inicial": 1500,
+    "max_torres": 4,
+    "tiempo_referencia": 6,
+    "alpha": 0.1,
+    "beta": 0.1,
+    "helicoptero": { "velocidad": 4, "costo": 150, "usos": 3 }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "GE": {
+    "posiciones": [
+      { "id": "Base", "tipo": "base", "x": 1, "y": 4 },
+      { "id": "Mirador", "tipo": "candidato", "x": 5, "y": 3, "radio": 3, "altura": 1 },
+      { "id": "Vigia", "tipo": "candidato", "x": 10, "y": 2, "radio": 3, "altura": 2 },
+      { "id": "Cruce", "tipo": "transito", "x": 3, "y": 7 }
+    ],
+    "conexiones": [
+      {
+        "id": "P1", "origen": "Base", "destino": "Mirador", "tipo": "puente",
+        "tiempos": { "pie": 3, "moto": 1 }, "resistencia_maxima": 1,
+        "reparacion": { "duracion": 5, "personas": 2 }
+      },
+      {
+        "id": "CaminoSur", "origen": "Base", "destino": "Cruce", "tipo": "camino",
+        "tiempos": { "pie": 2 }
+      },
+      {
+        "id": "Subida", "origen": "Cruce", "destino": "Mirador", "tipo": "camino",
+        "tiempos": { "pie": 3 }
+      },
+      {
+        "id": "Loma", "origen": "Mirador", "destino": "Vigia", "tipo": "camino",
+        "tiempos": { "pie": 3, "moto": 2 }
+      },
+      {
+        "id": "Senda alta", "origen": "Cruce", "destino": "Vigia", "tipo": "camino",
+        "tiempos": { "pie": 8 }
+      }
+    ]
+  },
+  "GM": {
+    "posiciones": [
+      { "id": "Entrada", "tipo": "entrada", "x": 0, "y": 3 },
+      { "id": "Paso", "tipo": "interseccion", "x": 5, "y": 3 },
+      { "id": "Rodeo", "tipo": "interseccion", "x": 7, "y": 7 },
+      { "id": "Salida", "tipo": "salida", "x": 12, "y": 3 }
+    ],
+    "conexiones": [
+      { "id": "C1", "origen": "Entrada", "destino": "Paso", "longitud": 5, "velocidad": 0.05 },
+      { "id": "C2", "origen": "Paso", "destino": "Salida", "longitud": 7, "velocidad": 0.05 },
+      { "id": "C3", "origen": "Entrada", "destino": "Rodeo", "longitud": 9, "velocidad": 0.05 },
+      { "id": "C4", "origen": "Rodeo", "destino": "Salida", "longitud": 7, "velocidad": 0.05 }
+    ]
+  },
+  "guia": "puente_y_vuelo",
+  "soldados_iniciales": { "infanteria": 4, "francotirador": 1, "artillero": 1 },
+  "convoy": { "tanque": 6, "camion": 2, "soldado_robot": 2 },
+  "configuracion": {
+    "presupuesto_inicial": 1000,
+    "max_torres": 2,
+    "tiempo_referencia": 5,
+    "alpha": 0.1,
+    "beta": 0.1,
+    "helicoptero": { "velocidad": 5, "costo": 200, "usos": 2 }
+  }
+}

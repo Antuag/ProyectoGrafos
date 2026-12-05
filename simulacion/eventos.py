@@ -3,8 +3,8 @@ from typing import NamedTuple, Optional
 
 from modelo.numeros import numero_finito
 
-# Prioridades de este corte. Un número menor se procesa primero cuando dos
-# eventos ocurren en el mismo instante.
+# Lower priority numbers run first when two
+# events share the same timestamp.
 PRIORIDAD_ATAQUE = 0
 PRIORIDAD_LLEGADA = 1
 PRIORIDAD_SALIDA = 2

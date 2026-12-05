@@ -1,0 +1,90 @@
+{
+  "GE": {
+    "posiciones": [
+      { "id": "Base", "tipo": "base", "x": 1, "y": 4 },
+      {
+        "id": "Mirador",
+        "tipo": "candidato",
+        "x": 5,
+        "y": 1,
+        "radio": 3,
+        "altura": 2
+      },
+      { "id": "Cruce", "tipo": "transito", "x": 8, "y": 5 }
+    ],
+    "conexiones": [
+      {
+        "id": "P1",
+        "origen": "Base",
+        "destino": "Mirador",
+        "tipo": "puente",
+        "tiempos": { "pie": 3, "moto": 1 },
+        "resistencia_maxima": 2,
+        "reparacion": { "duracion": 8, "personas": 2 }
+      },
+      {
+        "id": "Camino sur",
+        "origen": "Base",
+        "destino": "Cruce",
+        "tipo": "camino",
+        "tiempos": { "pie": 2 }
+      },
+      {
+        "id": "Subida",
+        "origen": "Cruce",
+        "destino": "Mirador",
+        "tipo": "camino",
+        "tiempos": { "pie": 2 }
+      }
+    ]
+  },
+  "GM": {
+    "posiciones": [
+      { "id": "Entrada", "tipo": "entrada", "x": 0, "y": 2 },
+      { "id": "Paso", "tipo": "interseccion", "x": 5, "y": 1 },
+      { "id": "Salida", "tipo": "salida", "x": 8, "y": 4 }
+    ],
+    "conexiones": [
+      {
+        "id": "C1",
+        "origen": "Entrada",
+        "destino": "Paso",
+        "longitud": 6,
+        "velocidad": 0.15
+      },
+      {
+        "id": "C2",
+        "origen": "Paso",
+        "destino": "Salida",
+        "longitud": 8,
+        "velocidad": 0.16
+      },
+      {
+        "id": "C3",
+        "origen": "Entrada",
+        "destino": "Salida",
+        "longitud": 10,
+        "velocidad": 0.1
+      }
+    ]
+  },
+  "guia": "primer_envio",
+  "soldados_iniciales": {
+    "infanteria": 2,
+    "francotirador": 0,
+    "artillero": 0
+  },
+  "convoy": {
+    "tanque": 1,
+    "camion": 1,
+    "soldado_robot": 1
+  },
+  "configuracion": {
+    "presupuesto_inicial": 1000,
+    "max_torres": 2,
+    "tiempo_referencia": 5,
+    "alpha": 0.1,
+    "beta": 0.1,
+    "helicoptero": { "velocidad": 5, "costo": 200, "usos": 2 }
+  }
+}

@@ -5,9 +5,8 @@ class EstadoPartida(NamedTuple):
     """
     Fotografía de la partida para que la interfaz dibuje.
 
-    ``resultado`` queda en ``None`` en este corte: los finales se
-    verifican en el siguiente. ``motivo_cierre`` explica por qué se
-    detuvo el motor.
+    ``resultado`` is set on a victory or defeat.
+    ``motivo_cierre`` also describes stops caused by invalid scenarios.
     """
 
     tiempo: float
@@ -17,7 +16,14 @@ class EstadoPartida(NamedTuple):
     presupuesto: dict
     resultado: Optional[str]
     ultimos_eventos: list
-    motivo_cierre: Optional[str] = None
+    motivo_cierre: Optional[str]
+    soldados_en_base: list
+    puentes: dict
+    traslados: list
+    reparaciones: list
+    usos_helicoptero: int
+    motos_en_destino: dict
+    llegaron_a_base: int
 
     def a_diccionario(self):
         return self._asdict()

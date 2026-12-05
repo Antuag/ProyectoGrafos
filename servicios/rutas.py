@@ -100,14 +100,14 @@ class ServicioRutas:
 
         return pesos, peligros
 
-    def _vecinos(self, medio, pesos):
+    def _vecinos(self, medio, pesos, evitar=None):
         """Adapta el grafo a la función que espera el núcleo de Dijkstra."""
 
         def vecinos(vertice):
             return {
                 vecino: pesos[(vertice, vecino)]
                 for vecino in self.grafo.obtener_vecinos(vertice, medio)
-                if (vertice, vecino) in pesos
+                if vecino != evitar and (vertice, vecino) in pesos
             }
 
         return vecinos
@@ -127,18 +127,22 @@ class ServicioRutas:
             resistencia_maxima=conexion.get("resistencia_maxima"),
         )
 
-    def camino_minimo(self, inicio, fin, medio=None, usar_peligro=False):
+    def camino_minimo(self, inicio, fin, medio=None, usar_peligro=False, evitar=None):
         """
         Calcula la ruta de menor costo entre ``inicio`` y ``fin``.
 
         Si ``usar_peligro`` es True, usa w(e) = t(e) + alpha * P(e).
         """
-        if not self.grafo.buscar_vertice(inicio) or not self.grafo.buscar_vertice(fin):
+        if (
+            evitar in (inicio, fin)
+            or not self.grafo.buscar_vertice(inicio)
+            or not self.grafo.buscar_vertice(fin)
+        ):
             return ResultadoRuta.invalida()
 
         medio = self._medio_por_defecto(medio)
         pesos, peligros = self._construir_pesos(medio, usar_peligro)
-        distancias, anteriores = dijkstra(inicio, self._vecinos(medio, pesos))
+        distancias, anteriores = dijkstra(inicio, self._vecinos(medio, pesos, evitar))
 
         if fin not in distancias:
             return ResultadoRuta.invalida()

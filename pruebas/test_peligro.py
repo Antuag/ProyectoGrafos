@@ -25,7 +25,7 @@ class PruebaPeligro(unittest.TestCase):
     def test_peligro_del_corredor(self):
         defensor = Defensor(3, 0, 10, 1, 5)
 
-        # t(C1) = 6 / 2 = 3. Promedio de tasas = 10. P = 10 * 3 = 30.
+        # t(C1) = 6 / 2 = 3. Average damage rate = 10. P = 10 * 3 = 30.
         self.assertEqual(peligro_corredor(self.gm, "C1", [defensor]), 30.0)
 
     def test_peso_con_peligro(self):

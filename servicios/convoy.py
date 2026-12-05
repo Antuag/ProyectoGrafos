@@ -17,6 +17,16 @@ class Decision(NamedTuple):
     retrocede: bool
     motivo: str
 
+    @property
+    def explicacion(self):
+        """Describe why the next corridor was chosen."""
+        motivos = {
+            "ruta normal": "Se eligió la ruta de menor costo hacia la salida.",
+            "primera salida alternativa": "Se eligió otra ruta para evitar el retroceso inmediato.",
+            "retroceso permitido": "Se permite retroceder porque no hay otra ruta hacia la salida.",
+        }
+        return motivos.get(self.motivo, self.motivo)
+
 
 class ServicioConvoy:
     """
@@ -62,7 +72,7 @@ class ServicioConvoy:
                 continue
 
             subruta = self.rutas.camino_minimo(
-                vecino, self.salida, "convoy", self.usar_peligro
+                vecino, self.salida, "convoy", self.usar_peligro, evitar=actual
             )
             if not subruta.ruta:
                 continue

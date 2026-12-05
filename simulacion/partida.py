@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 from modelo import catalogo
 from modelo.combate import alcance_efectivo, aplicar_ataque, posicion_torre
 from modelo.entidades import Defensor
@@ -16,11 +18,16 @@ from simulacion.eventos import (
     ColaEventos,
 )
 from simulacion.reloj import Reloj
+from simulacion.transporte import Transporte
 
 EVENTO_ATAQUE = "ATAQUE"
 EVENTO_LLEGADA = "LLEGADA_CONVOY"
 EVENTO_COMPRA = "COMPRA"
 EVENTO_LIMITE = "LIMITE_TIEMPO"
+
+VICTORIA_ELIMINACION = "Victoria por eliminación"
+DERROTA = "Derrota"
+VICTORIA_RESISTENCIA = "Victoria por resistencia"
 
 
 class MotorPartida:
@@ -30,8 +37,7 @@ class MotorPartida:
     Coordina el reloj, la cola de eventos, las compras, las reservas de
     dinero, las llegadas del convoy, los ataques y las recompensas.
 
-    No decide ganador ni perdedor: eso corresponde al corte de finales.
-    Cuando el motor se detiene, ``motivo_cierre`` explica la causa.
+    Al terminar, ``resultado`` indica el desenlace y ``motivo_cierre`` su causa.
     """
 
     def __init__(
@@ -47,15 +53,21 @@ class MotorPartida:
         beta=catalogo.BETA_ALTURA,
         limite_tiempo=catalogo.LIMITE_TIEMPO,
         defensores_extra=None,
+        grafo_ge=None,
+        soldados_iniciales=None,
+        helicoptero=None,
     ):
         if grafo.red != "GM":
             raise ValueError("La partida se corre sobre el grafo GM")
+        if grafo_ge is not None and grafo_ge.red != "GE":
+            raise ValueError("El grafo elevado debe ser GE")
         if not numero_finito(limite_tiempo) or limite_tiempo <= 0:
             raise ValueError("El límite de tiempo debe ser positivo")
         if not no_negativo(beta):
             raise ValueError("beta debe ser finito y no negativo")
 
         self.grafo = grafo
+        self.rutas_ge = ServicioRutas(grafo_ge) if grafo_ge is not None else None
         self.convoy = convoy
         self.torres = list(torres or [])
         self.presupuesto = presupuesto if presupuesto is not None else Presupuesto(0.0)
@@ -101,11 +113,14 @@ class MotorPartida:
         self._resultado = None
         self._motivo_cierre = None
         self._ultima_decision = None
+        for soldado in soldados_iniciales or []:
+            self._registrar_soldado(soldado)
+        self.transporte = Transporte(self, grafo_ge, helicoptero) if grafo_ge is not None else None
 
         self._actualizar_defensores()
 
     # ------------------------------------------------------------------
-    # Consultas
+    # Queries
     # ------------------------------------------------------------------
     @property
     def iniciada(self):
@@ -129,6 +144,8 @@ class MotorPartida:
 
     @property
     def soldados_en_base(self):
+        if self.transporte is not None:
+            return self.transporte.disponibles_en(self.transporte.base)
         return [soldado for soldado in self.soldados if soldado.torre is None]
 
     def _buscar_tipo(self, tipo):
@@ -159,7 +176,7 @@ class MotorPartida:
         return None
 
     # ------------------------------------------------------------------
-    # Manejadores externos y programación
+    # External handlers and scheduling
     # ------------------------------------------------------------------
     def registrar_manejador(self, tipo, funcion):
         """Registra un manejador ``funcion(motor, evento)`` para un tipo."""
@@ -171,6 +188,8 @@ class MotorPartida:
 
     def programar_evento(self, tiempo, tipo, datos=None, prioridad=None):
         """Programa un evento. Por defecto usa la prioridad externa."""
+        if self._detenida:
+            return None
         if prioridad is None:
             prioridad = PRIORIDAD_EXTERNO
         return self.cola.programar(
@@ -183,20 +202,26 @@ class MotorPartida:
 
     def reservar_dinero(self, monto, motivo, referencia=None, tiempo=None):
         """Reserva dinero para una operación de Melisa."""
+        if self._detenida:
+            return None
         return self.presupuesto.reservar(
             monto, motivo, referencia=referencia, tiempo=tiempo
         )
 
     def confirmar_reserva(self, id_reserva, tiempo=None):
         """Convierte en gasto una reserva de dinero."""
+        if self._detenida:
+            return False
         return self.presupuesto.confirmar(id_reserva, tiempo=tiempo)
 
     def liberar_reserva(self, id_reserva, tiempo=None):
         """Devuelve al disponible una reserva de dinero."""
+        if self._detenida:
+            return False
         return self.presupuesto.liberar(id_reserva, tiempo=tiempo)
 
     # ------------------------------------------------------------------
-    # Presupuesto y compras
+    # Budget and purchases
     # ------------------------------------------------------------------
     def _actualizar_defensores(self):
         defensores = []
@@ -220,13 +245,8 @@ class MotorPartida:
         self.rutas.defensores = defensores
         return defensores
 
-    def comprar_soldado(self, tipo, tiempo=None, torre=None):
-        """
-        Compra un soldado con reserva y confirmación de dinero.
-
-        Si no hay saldo o la torre está llena, devuelve ``None`` y no
-        crea al soldado.
-        """
+    def comprar_soldado(self, tipo, tiempo=None):
+        """Buy a soldier and place them at the base."""
         if self._detenida:
             return None
         datos = catalogo.datos_soldado(tipo)
@@ -234,18 +254,9 @@ class MotorPartida:
         if not numero_finito(tiempo) or tiempo < 0:
             raise ValueError("El tiempo de compra debe ser finito y no negativo")
 
-        torre_objeto = None
-        if torre is not None:
-            torre_objeto = self._resolver_torre(torre)
-            if torre_objeto is None:
-                raise ValueError("La torre de la compra no existe")
-            if not torre_objeto.hay_espacio:
-                self._registrar(
-                    "COMPRA_RECHAZADA",
-                    f"La torre {torre_objeto.id} está llena",
-                )
-                return None
-
+        while f"S{self._siguiente_soldado}" in self._soldados_por_id:
+            self._siguiente_soldado += 1
+        id_soldado = f"S{self._siguiente_soldado}"
         referencia = f"compra-{tipo}-{self._siguiente_soldado}"
         id_reserva = self.presupuesto.reservar(
             datos.costo,
@@ -256,54 +267,52 @@ class MotorPartida:
         if id_reserva is None:
             self._registrar(
                 "COMPRA_RECHAZADA",
-                f"Sin dinero para comprar {tipo}",
+                f"Saldo insuficiente para {tipo}: cuesta {datos.costo:g}"
+                f" y hay {self.presupuesto.disponible:g} disponibles.",
             )
             return None
 
         self.presupuesto.confirmar(id_reserva, tiempo)
 
-        id_soldado = f"S{self._siguiente_soldado}"
         self._siguiente_soldado += 1
         soldado = Soldado.desde_tipo(id_soldado, tipo)
         self._registrar_soldado(soldado)
 
         self._registrar(
             "COMPRA",
-            f"Soldado {soldado.id} ({tipo}) comprado por {datos.costo:.2f}",
+            f"Soldado {soldado.id} ({tipo}) comprado por {datos.costo:.2f}"
+            " y ubicado en la base",
         )
-
-        if torre_objeto is not None:
-            self.incorporar_soldado(soldado, torre_objeto, tiempo)
-
         return soldado
 
-    def programar_compra(self, tipo, tiempo, torre=None):
+    def programar_compra(self, tipo, tiempo):
         """Programa una compra para que ocurra en ``tiempo``."""
-        torre_id = torre.id if isinstance(torre, Torre) else torre
         return self.programar_evento(
             tiempo,
             EVENTO_COMPRA,
-            datos={"tipo": tipo, "torre": torre_id},
+            datos={"tipo": tipo},
             prioridad=PRIORIDAD_COMPRA,
         )
 
     def incorporar_soldado(self, soldado, torre, tiempo=None):
-        """Ubica un soldado en una torre y programa sus ataques."""
+        """Place a soldier in a tower on arrival and schedule their attacks."""
+        if self._detenida:
+            return False
         torre_objeto = self._resolver_torre(torre)
         if torre_objeto is None:
             raise ValueError("La torre no existe")
 
-        self._registrar_soldado(soldado)
-
-        if soldado.torre is torre_objeto:
-            return True
-
-        if not torre_objeto.agregar(soldado):
+        if soldado.torre is not torre_objeto and not torre_objeto.puede_recibir(soldado):
             self._registrar(
                 "TORRE_LLENA",
-                f"No se pudo ubicar {soldado.id} en {torre_objeto.id}",
+                f"No se pudo ubicar {soldado.id}: {torre_objeto.id} no tiene plazas libres",
             )
             return False
+
+        self._registrar_soldado(soldado)
+        if soldado.torre is torre_objeto:
+            return True
+        torre_objeto.agregar(soldado)
 
         tiempo = self.reloj.tiempo if tiempo is None else float(tiempo)
         if self._iniciada:
@@ -316,7 +325,9 @@ class MotorPartida:
         return True
 
     def agregar_torre(self, torre):
-        """Agrega una torre durante la partida."""
+        """Add a tower before the match starts."""
+        if self._iniciada:
+            raise ValueError("Las torres se agregan antes de iniciar la partida")
         if not isinstance(torre, Torre):
             raise ValueError("Se esperaba una torre")
         if torre.id in self._torres_por_id:
@@ -326,14 +337,11 @@ class MotorPartida:
         self._torres_por_id[torre.id] = torre
         for soldado in torre.soldados:
             self._registrar_soldado(soldado)
-        if self._iniciada:
-            for soldado in torre.soldados:
-                self._programar_ataque(soldado, torre, self.reloj.tiempo)
         self._actualizar_defensores()
         return torre
 
     # ------------------------------------------------------------------
-    # Ataques
+    # Attacks
     # ------------------------------------------------------------------
     def _programar_ataque(self, soldado, torre, desde):
         """Programa el próximo ataque de un soldado desde ``desde``."""
@@ -402,14 +410,14 @@ class MotorPartida:
             )
 
         if self.convoy.todos_muertos():
-            self._detener("sin maquinas")
+            self._detener("sin maquinas", VICTORIA_ELIMINACION)
             return
 
         if not self._detenida:
             self._programar_ataque(soldado, torre, evento.tiempo)
 
     # ------------------------------------------------------------------
-    # Llegadas del convoy
+    # Convoy arrivals
     # ------------------------------------------------------------------
     def _comenzar_tramo(self, decision, tiempo):
         if not decision.resultado.tramos:
@@ -432,12 +440,14 @@ class MotorPartida:
 
         self._registrar(
             "TRAMO",
-            f"Convoy sale de {self.convoy.posicion} hacia {decision.siguiente}",
+            f"Convoy sale de {self.convoy.posicion} hacia {decision.siguiente}. "
+            f"{decision.explicacion}",
             datos={
                 "origen": self.convoy.posicion,
                 "destino": decision.siguiente,
                 "id_arista": tramo.id_arista,
                 "tiempo": tramo.tiempo,
+                "motivo": decision.motivo,
             },
         )
 
@@ -474,7 +484,7 @@ class MotorPartida:
         )
 
         if destino == self.salida:
-            self._detener("en la salida")
+            self._detener("en la salida", DERROTA)
             return
 
         self._actualizar_defensores()
@@ -493,14 +503,13 @@ class MotorPartida:
         self.comprar_soldado(
             datos.get("tipo"),
             tiempo=evento.tiempo,
-            torre=datos.get("torre"),
         )
 
     def _manejar_limite(self, evento):
-        self._detener("limite de tiempo")
+        self._detener("limite de tiempo", VICTORIA_RESISTENCIA)
 
     # ------------------------------------------------------------------
-    # Ejecución
+    # Execution
     # ------------------------------------------------------------------
     def _registrar(self, tipo, detalle, datos=None):
         self._eventos.append(
@@ -512,12 +521,14 @@ class MotorPartida:
             }
         )
 
-    def _detener(self, motivo):
+    def _detener(self, motivo, resultado=None):
         if self._detenida:
             return
         self._detenida = True
         self._motivo_cierre = motivo
-        self._registrar("FIN", motivo)
+        self._resultado = resultado
+        detalle = f"{resultado} ({motivo})" if resultado is not None else motivo
+        self._registrar("FIN", detalle, datos={"resultado": resultado, "motivo": motivo})
 
     def _despachar(self, evento):
         manejadores = {
@@ -562,10 +573,10 @@ class MotorPartida:
                 self._programar_ataque(soldado, torre, self.reloj.tiempo)
 
         if self.convoy.todos_muertos():
-            self._detener("sin maquinas")
+            self._detener("sin maquinas", VICTORIA_ELIMINACION)
             return
         if self.convoy.posicion == self.salida:
-            self._detener("en la salida")
+            self._detener("en la salida", DERROTA)
             return
 
         self._actualizar_defensores()
@@ -600,7 +611,7 @@ class MotorPartida:
                 break
 
             if proximo.tiempo > limite + 1e-9:
-                self.reloj.avanzar_a(limite)
+                self.reloj.avanzar_a(max(limite, self.reloj.tiempo))
                 break
 
             evento = self.cola.siguiente()
@@ -619,10 +630,10 @@ class MotorPartida:
         return self.ejecutar(hasta=hasta)
 
     # ------------------------------------------------------------------
-    # Datos para la interfaz
+    # Data for the interface
     # ------------------------------------------------------------------
     def snapshot(self):
-        """Fotografía completa para que Antonio dibuje."""
+        """Return the current state for the interface to draw."""
         posicion = self.convoy.posicion_en(self.reloj.tiempo, self.grafo)
         convoy_estado = self.convoy.estado()
         convoy_estado.update(
@@ -636,6 +647,32 @@ class MotorPartida:
                 "id_arista_actual": posicion["id_arista"],
             }
         )
+        convoy_estado["ruta_elegida"] = None
+        if self._ultima_decision is not None:
+            decision = self._ultima_decision
+            ruta = decision.resultado
+            convoy_estado["ruta_elegida"] = {
+                "vertices": list(ruta.ruta),
+                "aristas": [tramo.id_arista for tramo in ruta.tramos],
+                "tiempo": ruta.tiempo,
+                "costo": ruta.costo,
+                "peligro": ruta.peligro,
+                "motivo": decision.motivo,
+                "explicacion": decision.explicacion,
+            }
+
+        traslados, reparaciones = [], []
+        usos_helicoptero = 0
+        motos_en_destino = {}
+        llegaron_a_base = 0
+        soldados_en_base = self.soldados_en_base
+        if self.transporte is not None:
+            traslados, reparaciones = self.transporte.estado(self.reloj.tiempo)
+            usos_helicoptero = self.transporte.usos_restantes
+            motos_en_destino = self.transporte.motos_en_destino.copy()
+            llegaron_a_base = sum(
+                soldado.id in self.transporte.soldados_trasladados for soldado in soldados_en_base
+            )
 
         return EstadoPartida(
             tiempo=self.reloj.tiempo,
@@ -644,6 +681,13 @@ class MotorPartida:
             torres=[torre.estado() for torre in self.torres],
             presupuesto=self.presupuesto.estado(),
             resultado=self._resultado,
-            ultimos_eventos=self._eventos[-20:],
+            ultimos_eventos=deepcopy(self._eventos[-20:]),
             motivo_cierre=self._motivo_cierre,
+            soldados_en_base=[soldado.estado() for soldado in soldados_en_base],
+            puentes=self.rutas_ge.estado_puentes() if self.rutas_ge is not None else {},
+            traslados=traslados,
+            reparaciones=reparaciones,
+            usos_helicoptero=usos_helicoptero,
+            motos_en_destino=motos_en_destino,
+            llegaron_a_base=llegaron_a_base,
         )

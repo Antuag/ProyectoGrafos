@@ -145,8 +145,8 @@ class Torre:
             raise ValueError("La torre necesita un vértice")
         if not no_negativo(altura):
             raise ValueError("La altura debe ser finita y no negativa")
-        if isinstance(capacidad, bool) or not isinstance(capacidad, int) or capacidad <= 0:
-            raise ValueError("La capacidad debe ser un entero positivo")
+        if type(capacidad) is not int or not 1 <= capacidad <= 3:
+            raise ValueError("La capacidad de la torre debe ser un entero entre 1 y 3")
         if x is not None and not numero_finito(x):
             raise ValueError("La coordenada x debe ser finita")
         if y is not None and not numero_finito(y):
@@ -159,6 +159,7 @@ class Torre:
         self.x = None if x is None else float(x)
         self.y = None if y is None else float(y)
         self.soldados = []
+        self._reservas = set()
 
         iniciales = list(soldados or [])
         if len(iniciales) > capacidad:
@@ -172,14 +173,32 @@ class Torre:
         return len(self.soldados)
 
     @property
+    def reservados(self):
+        return len(self._reservas)
+
+    @property
     def hay_espacio(self):
-        return len(self.soldados) < self.capacidad
+        return self.ocupados + self.reservados < self.capacidad
+
+    def reservar_plaza(self, soldado):
+        if soldado.torre is self:
+            return False
+        if not self.puede_recibir(soldado):
+            return False
+        self._reservas.add(soldado.id)
+        return True
+
+    def liberar_plaza(self, soldado):
+        self._reservas.discard(soldado.id)
+
+    def puede_recibir(self, soldado):
+        return soldado.id in self._reservas or self.hay_espacio
 
     def agregar(self, soldado):
         """Agrega un soldado. Devuelve False si la torre está llena."""
         if soldado.torre is self:
             return True
-        if not self.hay_espacio:
+        if not self.puede_recibir(soldado):
             return False
 
         if soldado.torre is not None:
@@ -187,6 +206,7 @@ class Torre:
 
         soldado.torre = self
         self.soldados.append(soldado)
+        self.liberar_plaza(soldado)
         return True
 
     def quitar(self, soldado):
@@ -200,9 +220,12 @@ class Torre:
         return {
             "id": self.id,
             "vertice": self.vertice,
+            "x": self.x,
+            "y": self.y,
             "altura": self.altura,
             "capacidad": self.capacidad,
             "ocupados": self.ocupados,
+            "reservados": self.reservados,
             "soldados": [soldado.id for soldado in self.soldados],
         }
 

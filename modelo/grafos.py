@@ -2,8 +2,8 @@ from math import isfinite
 
 
 def numero_finito(valor):
-    # Las coordenadas y los tiempos deben ser números finitos.
-    # Aceptamos enteros y decimales. Un decimal infinito o NaN se rechaza.
+    # Coordinates and travel times must be finite.
+    # Integers and finite floating-point numbers are accepted.
     if type(valor) == int:
         return True
     if type(valor) == float:
@@ -13,27 +13,27 @@ def numero_finito(valor):
 
 class Grafo:
     def __init__(self, red):
-        # Cada grafo tiene sus propios diccionarios. Así GE y GM se pueden construir por separado.
+        # Separate dictionaries keep GE and GM independent.
         if red not in ("GE", "GM"):
             raise ValueError("El nombre del grafo debe ser GE o GM")
         self.red = red
-        # Con el ID del vértice consultamos sus datos. Por ejemplo, posiciones["A"]["x"] da su coordenada x.
+        # Look up position data by vertex ID.
         self.posiciones = {}
-        # Desde A buscamos al vecino B. adyacencia["A"]["B"] indica qué arista los conecta.
+        # Each neighbor entry stores the ID of its connecting edge.
         self.adyacencia = {}
-        # Con el ID de la arista consultamos su ficha. conexiones["P1"]["habilitada"] indica si podemos cruzar.
+        # The record for each edge contains its availability and travel data.
         self.conexiones = {}
 
     def buscar_vertice(self, id_n):
-        # Buscamos el ID entre las claves. Un vértice recién agregado ya existe aunque tenga cero vecinos.
+        # A vertex exists as soon as its adjacency entry is created.
         return id_n in self.adyacencia
 
     def obtener_vertices(self):
-        # Al convertir el diccionario en lista obtenemos sus claves, que son los IDs de los vértices.
+        # Return the vertex IDs as a list.
         return list(self.posiciones)
 
     def agregar_vertice(self, id_n, x, y, tipo, radio=None, altura=0):
-        # Revisamos los datos antes de insertar. Si algo falla, devolvemos False sin agregar el vértice.
+        # Validate the data before inserting the vertex. Return False on failure.
         if not isinstance(id_n, str) or not id_n.strip():
             print("El vértice necesita un ID de texto")
             return False
@@ -55,7 +55,7 @@ class Grafo:
         if tipo not in tipos:
             print("Tipo de posición inválido para", self.red)
             return False
-        # Recorremos las posiciones para evitar que se repita la base, la entrada o la salida.
+        # Enforce one base, one entrance and one exit per relevant graph.
         if tipo in ("base", "entrada", "salida"):
             for posicion in self.posiciones.values():
                 if posicion["tipo"] == tipo:
@@ -73,13 +73,13 @@ class Grafo:
             posicion["radio"] = radio
             posicion["altura"] = altura
 
-        # Guardamos la posición. Sus vecinos se irán agregando cuando creemos conexiones.
+        # Store the position. Connections will populate its neighbors.
         self.posiciones[id_n] = posicion
         self.adyacencia[id_n] = {}
         return True
 
     def _guardar_conexion(self, id_arista, origen, destino, conexion):
-        # GE y GM usan este método para registrar una conexión en ambos sentidos.
+        # Record the connection in both directions for either graph.
         if not isinstance(id_arista, str) or not id_arista.strip():
             print("La conexión necesita un ID de texto")
             return False
@@ -97,7 +97,7 @@ class Grafo:
         conexion["destino"] = destino
         conexion["habilitada"] = True
 
-        # Guardamos P1 una sola vez. Tanto de A hacia B como de B hacia A se consulta ese mismo ID.
+        # Store each edge once and look up the same ID in both directions.
         self.conexiones[id_arista] = conexion
         self.adyacencia[origen][destino] = id_arista
         self.adyacencia[destino][origen] = id_arista
@@ -105,14 +105,14 @@ class Grafo:
 
     def agregar_arista(self, id_arista, origen, destino, tipo, tiempos,
                        resistencia_maxima=None, resistencia_actual=None):
-        # Agregamos un camino o un puente a GE. Devolvemos True si la arista quedó guardada.
+        # Add a road or bridge to GE. Return True after inserting the edge.
         if self.red != "GE" or tipo not in ("camino", "puente"):
             print("Este método agrega caminos y puentes a GE")
             return False
         if not isinstance(tiempos, dict) or not tiempos:
             print("Indica los tiempos permitidos, por ejemplo {'pie': 5}")
             return False
-        # Si tiempos contiene {"pie": 5}, en esa vuelta medio vale "pie" y tiempo vale 5.
+        # Check the travel time for each permitted mode.
         for medio, tiempo in tiempos.items():
             if medio not in ("pie", "moto"):
                 print("Medio desconocido:", medio)
@@ -121,10 +121,10 @@ class Grafo:
                 print("El tiempo debe ser positivo")
                 return False
 
-        # Copiamos los tiempos para que la arista conserve sus valores si luego cambia el diccionario original.
+        # Copy the travel times so later edits to the source dictionary have no effect.
         conexion = {"tipo": tipo, "tiempos": tiempos.copy()}
         if tipo == "puente":
-            # Si se omite la resistencia inicial, el puente empieza con la máxima.
+            # A bridge starts at maximum durability when the initial value is omitted.
             if resistencia_actual is None:
                 resistencia_actual = resistencia_maxima
             if type(resistencia_maxima) != int or type(resistencia_actual) != int:
@@ -142,7 +142,7 @@ class Grafo:
         return self._guardar_conexion(id_arista, origen, destino, conexion)
 
     def agregar_corredor(self, id_arista, origen, destino, longitud, velocidad):
-        # Guardamos la longitud para calcular cobertura y el tiempo de recorrido para buscar rutas.
+        # Store length for coverage and travel time for routing.
         if self.red != "GM":
             print("Los corredores pertenecen a GM")
             return False
@@ -162,24 +162,24 @@ class Grafo:
         return self._guardar_conexion(id_arista, origen, destino, conexion)
 
     def obtener_vecinos(self, origen, medio=None):
-        # Si el origen no existe, devolvemos un diccionario vacío.
+        # Return an empty dictionary when the source does not exist.
         if not self.buscar_vertice(origen):
             return {}
-        # Sin indicar un medio, obtenemos todas las conexiones para dibujarlas, incluso los puentes caídos.
+        # Without a travel mode, include every connection for drawing.
         if medio is None:
             return self.adyacencia[origen].copy()
 
         vecinos = {}
-        # Recorremos los vecinos del origen. En una vuelta, vecino puede valer "B" e id_arista, "P1".
+        # Look up the edge connecting the source to each neighbor.
         for vecino, id_arista in self.adyacencia[origen].items():
             conexion = self.conexiones[id_arista]
             if conexion["habilitada"] and medio in conexion["tiempos"]:
-                # Guardamos el tiempo hasta B solo si la conexión está habilitada y permite el medio solicitado.
+                # Include the travel time for open edges that allow the requested mode.
                 vecinos[vecino] = conexion["tiempos"][medio]
         return vecinos
 
     def finalizar_cruce_moto(self, id_arista):
-        # True significa que el puente se cayó justo al terminar este cruce.
+        # Return True if the bridge collapsed at the end of this crossing.
         if id_arista not in self.conexiones:
             return False
         puente = self.conexiones[id_arista]
@@ -188,7 +188,7 @@ class Grafo:
         if puente["resistencia_actual"] == 0:
             return False
 
-        # Descontamos un punto por moto que termina el cruce, aunque lleve dos personas.
+        # Deduct one point per completed motorcycle crossing, regardless of passenger count.
         puente["resistencia_actual"] -= 1
         if puente["resistencia_actual"] == 0:
             puente["habilitada"] = False
@@ -196,14 +196,14 @@ class Grafo:
         return False
 
     def finalizar_reparacion(self, id_arista):
-        # Devolvemos True si la reparación volvió a habilitar un puente caído.
+        # Return True if the repair reopened a collapsed bridge.
         if id_arista not in self.conexiones:
             return False
         puente = self.conexiones[id_arista]
         if puente["tipo"] != "puente" or puente["habilitada"]:
             return False
 
-        # Recuperamos la resistencia máxima y habilitamos el mismo puente para ambos sentidos.
+        # Restore maximum durability and reopen the same bridge in both directions.
         puente["resistencia_actual"] = puente["resistencia_maxima"]
         puente["habilitada"] = True
         return True

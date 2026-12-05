@@ -19,8 +19,8 @@ class DatosMaquina(NamedTuple):
     recompensa: float
 
 
-# Valores provisionales. La lógica no los tiene incrustados: se cambian
-# aquí cuando el enunciado fije la tabla definitiva.
+# The unit values live in this catalog.
+# Changes here apply to every unit created from the catalog.
 SOLDADOS = {
     "infanteria": DatosSoldado(
         tipo="infanteria",
@@ -51,10 +51,10 @@ MAQUINAS = {
     "soldado_robot": DatosMaquina(tipo="soldado_robot", hp=50.0, recompensa=50.0),
 }
 
-# Ref = Rbase * (1 + beta * altura)
+# Ref = Rbase * (1 + beta * height)
 BETA_ALTURA = 0.1
 
-# Límite de la partida en segundos.
+# Match time limit in seconds.
 LIMITE_TIEMPO = 300.0
 
 

@@ -1,5 +1,5 @@
 def recorrido_anchura(grafo, inicio, medio=None):
-    # Recorremos los vértices alcanzables por niveles desde inicio.
+    # Visit reachable vertices by level from the start.
     if not grafo.buscar_vertice(inicio):
         return []
 
@@ -17,7 +17,7 @@ def recorrido_anchura(grafo, inicio, medio=None):
 
 
 def recorrido_profundidad(grafo, inicio, medio=None):
-    # Usamos una pila para seguir una rama antes de explorar la siguiente.
+    # Use a stack to follow one branch before exploring the next.
     if not grafo.buscar_vertice(inicio):
         return []
 
@@ -29,7 +29,7 @@ def recorrido_profundidad(grafo, inicio, medio=None):
         if actual not in visitados:
             visitados.append(actual)
             vecinos = list(grafo.obtener_vecinos(actual, medio))
-            # El primero de la lista entra de último y sale primero de la pila.
+            # Push neighbors in reverse so the first neighbor comes off the stack first.
             for i in range(len(vecinos) - 1, -1, -1):
                 if vecinos[i] not in visitados:
                     pila.append(vecinos[i])
@@ -41,7 +41,7 @@ def Prim(grafo, inicio):
     if not grafo.buscar_vertice(inicio):
         return [], {}
 
-    # Empezamos en la base. Llegar a ella desde ella misma cuesta 0.
+    # The base has access time zero.
     visitados = [inicio]
     arbol = []
     distancia = {inicio: 0}
@@ -60,14 +60,14 @@ def _prim(grafo, visitados, arbol, distancia):
             if hacia in visitados:
                 continue
 
-            # En empate de tiempo, comparamos primero el ID de origen
-            # y después el ID de destino.
+            # For equal times, compare the source ID first
+            # and then the destination ID.
             candidata = (tiempo, desde, hacia)
 
             if mejor_arista is None or candidata < mejor_arista:
                 mejor_arista = candidata
 
-    # Si no podemos agregar otro vértice a pie, terminamos.
+    # Stop when no other vertex can be reached on foot.
     if mejor_arista is None:
         return
 
@@ -76,5 +76,5 @@ def _prim(grafo, visitados, arbol, distancia):
     visitados.append(hacia)
     distancia[hacia] = distancia[desde] + tiempo
 
-    # Con el nuevo vértice incluido, buscamos la siguiente arista.
+    # Search for the next edge after adding the vertex.
     _prim(grafo, visitados, arbol, distancia)

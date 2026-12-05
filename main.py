@@ -1,3 +1,5 @@
+from argparse import ArgumentParser
+
 from algoritmos.recorridos_y_prim import Prim
 from interfaz.formato_ruta import (
     formatear_estado_puentes,
@@ -130,6 +132,7 @@ def demostrar_partida():
     estado = motor.snapshot()
     print("Partida 30 nov - 3 dic")
     print(f"Tiempo final: {estado.tiempo:.2f} s")
+    print(f"Resultado: {estado.resultado or 'Partida interrumpida'}")
     print(f"Motivo de cierre: {estado.motivo_cierre}")
     print(
         "Convoy: "
@@ -157,9 +160,24 @@ def demostrar_partida():
         )
 
 
-if __name__ == "__main__":
+def main():
+    parser = ArgumentParser(description="Defensa del corredor")
+    parser.add_argument(
+        "--demo", action="store_true", help="Ejecuta las demostraciones en consola."
+    )
+    args = parser.parse_args()
+    if not args.demo:
+        from interfaz.visor_mapas import abrir_visor
+
+        abrir_visor()
+        return
+
     demostrar_ge()
     print("\n" + "=" * 50 + "\n")
     demostrar_gm()
     print("\n" + "=" * 50 + "\n")
     demostrar_partida()
+
+
+if __name__ == "__main__":
+    main()

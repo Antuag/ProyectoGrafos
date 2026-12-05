@@ -67,6 +67,17 @@ class PruebaServicioConvoy(unittest.TestCase):
         self.assertEqual(decision.motivo, "retroceso permitido")
         self.assertEqual(decision.resultado.ruta, ["I", "E", "S"])
 
+    def test_callejon_sin_salida_no_cuenta_como_alternativa(self):
+        gm = self.crear_grafo_sin_alternativa()
+        gm.agregar_vertice("R", 7, 0, "interseccion")
+        gm.agregar_corredor("IR", "I", "R", longitud=1, velocidad=1)
+        servicio = ServicioConvoy(ServicioRutas(gm), salida="S", usar_peligro=False)
+
+        decision = servicio.decidir("I", "E")
+
+        self.assertEqual(decision.siguiente, "E")
+        self.assertEqual(decision.resultado.ruta, ["I", "E", "S"])
+
     def test_avanzar_actualiza_posicion_y_tiempo(self):
         servicio = ServicioConvoy(
             ServicioRutas(self.crear_grafo_con_alternativa()),

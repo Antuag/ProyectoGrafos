@@ -16,7 +16,7 @@ def cargar_png(nombre):
         imagen = pygame.image.load(str(ruta)).convert_alpha()
     except (OSError, pygame.error):
         return None
-    marco = imagen.get_bounding_rect()
+    marco = imagen.get_bounding_rect(min_alpha=16)
     return imagen.subsurface(marco).copy() if marco.width and marco.height else None
 
 
@@ -24,11 +24,20 @@ class RecursosMapa:
     def __init__(self):
         tamanos = {
             "soldado": 30,
+            "infanteria": 32,
+            "francotirador": 34,
+            "artillero": 34,
             "moto": 42,
-            "convoy": 40,
+            "convoy": 36,
+            "tanque": 34,
+            "camion": 34,
+            "robot": 29,
             "helicoptero": 44,
-            "base": 36,
-            "torre": 36,
+            "base": 42,
+            "torre": 42,
+            "candidato": 27,
+            "entrada": 32,
+            "salida": 30,
         }
         self.sprites = {}
         for nombre, tamano in tamanos.items():
@@ -36,9 +45,11 @@ class RecursosMapa:
             if imagen is not None:
                 ancho, alto = imagen.get_size()
                 escala = tamano / max(ancho, alto)
-                self.sprites[nombre] = pygame.transform.scale(
-                    imagen, (max(1, round(ancho * escala)), max(1, round(alto * escala)))
-                )
+                medida = (max(1, round(ancho * escala)), max(1, round(alto * escala)))
+                reducir = pygame.transform.smoothscale if escala < 0.5 else pygame.transform.scale
+                self.sprites[nombre] = reducir(imagen, medida)
+        self.pasto = cargar_png("pasto")
+        self.suelo = cargar_png("suelo")
         self.tabla = cargar_png("puente")
         self.tabla_rota = cargar_png("puente_roto")
         self.puentes = {}

@@ -13,9 +13,12 @@ class MediosTraslado:
                     self._por_soldado[soldado] = datos["medio"]
         self._leidos = len(eventos)
 
-    def mostrar_en_base(self, soldados):
+    def soldado_en_base(self, soldados):
         # El marcador de Base aparece cuando vuelve alguien por sus propios medios o en vuelo.
-        return any(self._por_soldado.get(soldado["id"]) in ("pie", "helicoptero") for soldado in soldados)
+        return next(
+            (s["id"] for s in soldados if self._por_soldado.get(s["id"]) in ("pie", "helicoptero")),
+            None,
+        )
 
-    def mostrar_en_torre(self, ids):
-        return any(self._por_soldado.get(soldado) != "moto" for soldado in ids)
+    def soldado_en_torre(self, ids):
+        return next((soldado for soldado in ids if self._por_soldado.get(soldado) != "moto"), None)

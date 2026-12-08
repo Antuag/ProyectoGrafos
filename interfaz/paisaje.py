@@ -52,20 +52,41 @@ def _dibujar_camino(lienzo, origen, destino, rng, escala):
         pygame.draw.circle(lienzo, color, (x, y), escala)
 
 
-def crear_paisaje_ge(grafo, centros, area):
-    """Render the static elevated map once per scenario."""
+def _cubrir_con_textura(lienzo, textura, ancho):
+    alto = max(1, round(textura.get_height() * ancho / textura.get_width()))
+    baldosa = pygame.transform.smoothscale(textura, (ancho, alto))
+    for y in range(0, lienzo.get_height(), alto):
+        for x in range(0, lienzo.get_width(), ancho):
+            lienzo.blit(baldosa, (x, y))
+
+
+def crear_paisaje(grafo, centros, area, textura):
+    """Dibuja el terreno y los caminos estáticos de una red."""
     escala = 2
     rng = Random(7)
     lienzo = pygame.Surface((area.width * escala, area.height * escala))
-    _dibujar_pasto(lienzo, rng, escala)
+    elevada = grafo.red == "GE"
+    if textura is not None:
+        lienzo.fill("#B6CCA4" if elevada else "#A99A8C")
+        _cubrir_con_textura(lienzo, textura, (420 if elevada else 320) * escala)
+    elif elevada:
+        _dibujar_pasto(lienzo, rng, escala)
+    else:
+        lienzo.fill("#E7DFD4")
     relativos = {
         vertice: ((x - area.x) * escala, (y - area.y) * escala)
         for vertice, (x, y) in centros.items()
     }
     for conexion in grafo.conexiones.values():
-        if conexion["tipo"] == "camino":
-            origen = relativos[conexion["origen"]]
-            destino = relativos[conexion["destino"]]
+        origen = relativos[conexion["origen"]]
+        destino = relativos[conexion["destino"]]
+        if not elevada:
+            for ancho, color in ((15, "#544C45"), (11, "#CCBBA6")):
+                ancho *= escala
+                pygame.draw.line(lienzo, color, origen, destino, ancho)
+                pygame.draw.circle(lienzo, color, origen, ancho // 2)
+                pygame.draw.circle(lienzo, color, destino, ancho // 2)
+        elif conexion["tipo"] == "camino":
             _dibujar_camino(lienzo, origen, destino, rng, escala)
 
     fondo = pygame.transform.smoothscale(lienzo, area.size).convert_alpha()

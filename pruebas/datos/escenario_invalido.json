@@ -1,0 +1,11 @@
+{
+  "GE": {
+    "posiciones": [
+      { "id": "Base", "tipo": "base", "x": 1, "y": 4 },
+      { "id": "Cruce", "tipo": "transito", "x": 3, "y": 7 }
+    ],
+    "conexiones": [
+      { "id": "Acceso", "origen": "Base", "destino": "Cruce", "tipo": "camino" }
+    ]
+  }
+}

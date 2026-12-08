@@ -1,0 +1,30 @@
+{
+  "GE": {
+    "posiciones": [
+      { "id": "Base", "tipo": "base", "x": 1, "y": 7 },
+      { "id": "Mirador", "tipo": "candidato", "x": 6, "y": 4, "radio": 3, "altura": 1 }
+    ],
+    "conexiones": [
+      { "id": "Acceso", "origen": "Base", "destino": "Mirador", "tipo": "camino", "tiempos": { "pie": 1 } }
+    ]
+  },
+  "GM": {
+    "posiciones": [
+      { "id": "Entrada", "tipo": "entrada", "x": 0, "y": 2 },
+      { "id": "Salida", "tipo": "salida", "x": 12, "y": 2 }
+    ],
+    "conexiones": [
+      { "id": "Recta", "origen": "Entrada", "destino": "Salida", "longitud": 12, "velocidad": 0.04 }
+    ]
+  },
+  "soldados_iniciales": { "artillero": 1 },
+  "convoy": { "soldado_robot": 1 },
+  "configuracion": {
+    "presupuesto_inicial": 0,
+    "max_torres": 1,
+    "tiempo_referencia": 5,
+    "alpha": 0.1,
+    "beta": 0.1,
+    "helicoptero": { "velocidad": 5, "costo": 200, "usos": 0 }
+  }
+}

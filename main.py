@@ -1,6 +1,7 @@
 from argparse import ArgumentParser
 
 from algoritmos.recorridos_y_prim import Prim
+from interfaz import TITULO_JUEGO
 from interfaz.formato_ruta import (
     formatear_estado_puentes,
     formatear_resultado,
@@ -161,7 +162,7 @@ def demostrar_partida():
 
 
 def main():
-    parser = ArgumentParser(description="Defensa del corredor")
+    parser = ArgumentParser(description=TITULO_JUEGO)
     parser.add_argument(
         "--demo", action="store_true", help="Ejecuta las demostraciones en consola."
     )

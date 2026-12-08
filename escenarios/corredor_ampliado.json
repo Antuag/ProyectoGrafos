@@ -1,0 +1,81 @@
+{
+  "GE": {
+    "posiciones": [
+      { "id": "Base", "tipo": "base", "x": 4, "y": 20 },
+      { "id": "Paso Norte", "tipo": "transito", "x": 10, "y": 6 },
+      { "id": "Cantera", "tipo": "candidato", "x": 27, "y": 4, "radio": 4, "altura": 2 },
+      { "id": "Mirador", "tipo": "candidato", "x": 21, "y": 19, "radio": 8, "altura": 2 },
+      { "id": "Cuesta", "tipo": "transito", "x": 35, "y": 6 },
+      { "id": "Vigia", "tipo": "candidato", "x": 51, "y": 19, "radio": 10, "altura": 3 },
+      { "id": "Pinar", "tipo": "transito", "x": 12, "y": 33 },
+      { "id": "Bastion", "tipo": "candidato", "x": 29, "y": 33, "radio": 10, "altura": 1 },
+      { "id": "Cruce Sur", "tipo": "transito", "x": 45, "y": 32 },
+      { "id": "Faro", "tipo": "candidato", "x": 59, "y": 5, "radio": 4, "altura": 3 }
+    ],
+    "conexiones": [
+      {
+        "id": "P1", "origen": "Base", "destino": "Mirador", "tipo": "puente",
+        "tiempos": { "pie": 6, "moto": 2 }, "resistencia_maxima": 1,
+        "reparacion": { "duracion": 10, "personas": 2 }
+      },
+      {
+        "id": "P2", "origen": "Mirador", "destino": "Vigia", "tipo": "puente",
+        "tiempos": { "pie": 8, "moto": 3 }, "resistencia_maxima": 2,
+        "reparacion": { "duracion": 12, "personas": 2 }
+      },
+      { "id": "Subida", "origen": "Base", "destino": "Paso Norte", "tipo": "camino", "tiempos": { "pie": 4 } },
+      { "id": "Senda Norte", "origen": "Paso Norte", "destino": "Mirador", "tipo": "camino", "tiempos": { "pie": 6 } },
+      { "id": "Cantera Oeste", "origen": "Paso Norte", "destino": "Cantera", "tipo": "camino", "tiempos": { "pie": 7 } },
+      { "id": "Cantera Este", "origen": "Cantera", "destino": "Cuesta", "tipo": "camino", "tiempos": { "pie": 4 } },
+      { "id": "Desvio Alto", "origen": "Mirador", "destino": "Cuesta", "tipo": "camino", "tiempos": { "pie": 5 } },
+      { "id": "Bajada Este", "origen": "Cuesta", "destino": "Vigia", "tipo": "camino", "tiempos": { "pie": 7 } },
+      { "id": "Acceso al Faro", "origen": "Vigia", "destino": "Faro", "tipo": "camino", "tiempos": { "pie": 5, "moto": 3 } },
+      { "id": "Entrada al Pinar", "origen": "Base", "destino": "Pinar", "tipo": "camino", "tiempos": { "pie": 7 } },
+      { "id": "Senda Sur", "origen": "Pinar", "destino": "Bastion", "tipo": "camino", "tiempos": { "pie": 7 } },
+      { "id": "Ladera", "origen": "Mirador", "destino": "Bastion", "tipo": "camino", "tiempos": { "pie": 5, "moto": 3 } },
+      { "id": "Camino del Bastion", "origen": "Bastion", "destino": "Cruce Sur", "tipo": "camino", "tiempos": { "pie": 6 } },
+      { "id": "Camino de Vigia", "origen": "Cruce Sur", "destino": "Vigia", "tipo": "camino", "tiempos": { "pie": 5 } }
+    ]
+  },
+  "GM": {
+    "posiciones": [
+      { "id": "Entrada", "tipo": "entrada", "x": 0, "y": 19 },
+      { "id": "Bifurcacion", "tipo": "interseccion", "x": 10, "y": 19 },
+      { "id": "Paso", "tipo": "interseccion", "x": 22, "y": 19 },
+      { "id": "Control", "tipo": "interseccion", "x": 39, "y": 19 },
+      { "id": "Salida", "tipo": "salida", "x": 60, "y": 19 },
+      { "id": "Norte", "tipo": "interseccion", "x": 16, "y": 5 },
+      { "id": "Tunel", "tipo": "interseccion", "x": 31, "y": 5 },
+      { "id": "Cornisa", "tipo": "interseccion", "x": 46, "y": 6 },
+      { "id": "Barranco", "tipo": "interseccion", "x": 18, "y": 34 },
+      { "id": "Curva", "tipo": "interseccion", "x": 34, "y": 34 },
+      { "id": "Patio", "tipo": "interseccion", "x": 51, "y": 33 }
+    ],
+    "conexiones": [
+      { "id": "C1", "origen": "Entrada", "destino": "Bifurcacion", "longitud": 10, "velocidad": 0.5 },
+      { "id": "C2", "origen": "Bifurcacion", "destino": "Paso", "longitud": 12, "velocidad": 0.6 },
+      { "id": "C3", "origen": "Paso", "destino": "Control", "longitud": 17, "velocidad": 0.68 },
+      { "id": "C4", "origen": "Control", "destino": "Salida", "longitud": 21, "velocidad": 0.75 },
+      { "id": "N1", "origen": "Bifurcacion", "destino": "Norte", "longitud": 16, "velocidad": 0.64 },
+      { "id": "N2", "origen": "Norte", "destino": "Tunel", "longitud": 15, "velocidad": 0.75 },
+      { "id": "N3", "origen": "Tunel", "destino": "Cornisa", "longitud": 15, "velocidad": 0.75 },
+      { "id": "N4", "origen": "Cornisa", "destino": "Salida", "longitud": 19, "velocidad": 0.76 },
+      { "id": "S1", "origen": "Bifurcacion", "destino": "Barranco", "longitud": 17, "velocidad": 0.68 },
+      { "id": "S2", "origen": "Barranco", "destino": "Curva", "longitud": 16, "velocidad": 0.8 },
+      { "id": "S3", "origen": "Curva", "destino": "Patio", "longitud": 17, "velocidad": 0.85 },
+      { "id": "S4", "origen": "Patio", "destino": "Salida", "longitud": 17, "velocidad": 0.68 },
+      { "id": "X1", "origen": "Paso", "destino": "Tunel", "longitud": 17, "velocidad": 0.68 },
+      { "id": "X2", "origen": "Control", "destino": "Patio", "longitud": 18, "velocidad": 0.72 }
+    ]
+  },
+  "soldados_iniciales": { "infanteria": 4, "francotirador": 1, "artillero": 1 },
+  "convoy": { "tanque": 3, "camion": 3, "soldado_robot": 4 },
+  "configuracion": {
+    "presupuesto_inicial": 1200,
+    "max_torres": 3,
+    "tiempo_referencia": 8,
+    "alpha": 0.4,
+    "beta": 0.1,
+    "helicoptero": { "velocidad": 4, "costo": 200, "usos": 2 }
+  }
+}

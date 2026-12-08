@@ -1,44 +1,54 @@
+from math import hypot
 from pathlib import Path
 from tkinter import Tk, filedialog, messagebox
 
 import pygame
 
+from interfaz import TITULO_JUEGO
 from interfaz.componentes import (
     DistribucionVisor, TAMANO_INICIAL, ajustar_lineas, boton,
     lienzo_para, posicion_en_lienzo, presentar, texto, vertice_en_clic,
 )
 from interfaz.formato_ruta import formatear_resultado
-from interfaz.guia_partida import OBJETIVO, Indicacion, indicar_partida, presentar_escenario
+from interfaz.guia_partida import Indicacion, indicar_partida, presentar_escenario
+from interfaz.menu_inicio import CARPETA_ESCENARIOS, MenuInicio
 from interfaz.ordenes_ge import OrdenesGE
-from interfaz.paisaje import crear_paisaje_ge
+from interfaz.paisaje import crear_paisaje
 from interfaz.recursos_mapa import GROSOR_PUENTE, RecursosMapa
+from interfaz.registro import RegistroPartida
 from interfaz.unidades_mapa import MediosTraslado
 from modelo.cargador import buscar_posicion_unica, cargar_escenario
 from simulacion.escenario import crear_motor, planificar_escenario
 
 
+def abrir_escenario(ruta, padre=None):
+    nombre = Path(ruta).name
+    try:
+        return nombre, cargar_escenario(ruta)
+    except ValueError as error:
+        messagebox.showerror("Revisa el escenario", str(error), parent=padre)
+    except OSError:
+        messagebox.showerror(
+            "Revisa el escenario",
+            f"No se pudo leer {nombre}. Comprueba que el archivo siga disponible.",
+            parent=padre,
+        )
+    return None
+
+
 def elegir_archivo():
-    # The native file picker returns the chosen path or an empty string.
+    # El selector devuelve la ruta elegida o una cadena vacía si se cancela.
     raiz = Tk()
     raiz.withdraw()
     try:
         ruta = filedialog.askopenfilename(
             parent=raiz,
             title="Abrir escenario",
-            initialdir=str(Path(__file__).resolve().parent.parent / "escenarios"),
+            initialdir=str(CARPETA_ESCENARIOS),
             filetypes=[("Escenario JSON", "*.json")],
         )
         if ruta:
-            try:
-                return Path(ruta).name, cargar_escenario(ruta)
-            except ValueError as error:
-                messagebox.showerror("Revisa el escenario", str(error), parent=raiz)
-            except OSError:
-                messagebox.showerror(
-                    "Revisa el escenario",
-                    f"No se pudo leer {Path(ruta).name}. Comprueba que el archivo siga disponible.",
-                    parent=raiz,
-                )
+            return abrir_escenario(ruta, raiz)
     finally:
         raiz.destroy()
     return None
@@ -84,7 +94,11 @@ def preparar_mapas(ge, gm, area, recursos):
     encuadre = encuadre_mapas(ge, gm, area)
     centros = centros_en_pantalla(ge, gm, area, encuadre)
     recursos.puentes.clear()
-    return encuadre, centros, crear_paisaje_ge(ge, centros["GE"], area)
+    paisajes = {
+        "GE": crear_paisaje(ge, centros["GE"], area, recursos.pasto),
+        "GM": crear_paisaje(gm, centros["GM"], area, recursos.suelo),
+    }
+    return encuadre, centros, paisajes
 
 
 def etiqueta_mapa(pantalla, fuente, frase, posicion, color="#24453D"):
@@ -96,7 +110,7 @@ def etiqueta_mapa(pantalla, fuente, frase, posicion, color="#24453D"):
 
 def dibujar_conteo_base(pantalla, fuente, centro, cantidad):
     x, y = centro
-    etiqueta_mapa(pantalla, fuente, f"{cantidad} en base", (x, y - 19))
+    etiqueta_mapa(pantalla, fuente, f"{cantidad} en base", (x, y - 25))
 
 
 def dibujar_mapa(
@@ -124,8 +138,8 @@ def dibujar_mapa(
         if not c["habilitada"]:
             color = "#AB4651"
         if puente is None and (
-            c["tipo"] != "camino" or nombre in tramos_ruta or nombre in aristas_moto
-            or not c["habilitada"]
+            nombre in tramos_ruta or nombre in aristas_moto or not c["habilitada"]
+            or (grafo.red == "GE" and es_puente)
         ):
             pygame.draw.line(pantalla, color, origen, destino, 4)
         if es_puente:
@@ -138,31 +152,34 @@ def dibujar_mapa(
             etiqueta = nombre if c["habilitada"] else f"{nombre} cerrado"
             etiqueta_mapa(pantalla, fuente, etiqueta, (centro_x, centro_y - 28), color)
     for nombre, centro in centros.items():
+        tipo = "torre" if nombre in torres else grafo.posiciones[nombre]["tipo"]
+        grande = tipo in ("base", "torre")
+        radio = 25 if grande else 20
         if nombre in destinos_disponibles:
-            pygame.draw.circle(pantalla, "#1E654B", centro, 23, width=3)
+            pygame.draw.circle(pantalla, "#F1F7D7", centro, radio + 5, width=4)
+            pygame.draw.circle(pantalla, "#1E654B", centro, radio + 4, width=3)
         if nombre == elegido:
-            pygame.draw.circle(pantalla, "#D69A38", centro, 16)
-        tipo = grafo.posiciones[nombre]["tipo"]
-        if nombre in torres or tipo == "base":
-            sprite = "torre" if nombre in torres else "base"
-            if not recursos.dibujar_sprite(pantalla, sprite, centro):
+            pygame.draw.circle(pantalla, "#FFF2BD", centro, radio + 1, width=5)
+            pygame.draw.circle(pantalla, "#B9761F", centro, radio, width=3)
+        if not recursos.dibujar_sprite(pantalla, tipo, centro):
+            if grande:
                 marca = pygame.Rect(0, 0, 20, 20)
                 marca.center = centro
-                color = "#5B478A" if nombre in torres else "#28584D"
+                color = "#5B478A" if tipo == "torre" else "#28584D"
                 pygame.draw.rect(pantalla, color, marca, border_radius=3)
-        else:
-            color = "#A67531" if tipo == "candidato" else "#28584D"
-            pygame.draw.circle(pantalla, color, centro, 10)
-        if grafo.red == "GE":
-            etiqueta_mapa(pantalla, fuente, nombre, (centro[0], centro[1] + 43))
-        else:
-            etiqueta = fuente.render(nombre, True, "#24453D")
-            pantalla.blit(etiqueta, etiqueta.get_rect(midtop=(centro[0], centro[1] + 16)))
+            else:
+                color = "#A67531" if tipo == "candidato" else "#28584D"
+                pygame.draw.circle(pantalla, color, centro, 10)
+        altura_etiqueta = 47 if grafo.red == "GE" else 42
+        etiqueta_mapa(pantalla, fuente, nombre, (centro[0], centro[1] + altura_etiqueta))
 
 
 def detalles(grafo, elegido, ruta, plan, fuente, ancho):
     p = grafo.posiciones[elegido]
-    lineas = [elegido, p["tipo"], f"Coordenadas: ({p['x']}, {p['y']})"]
+    lineas = [elegido]
+    if elegido.casefold() != p["tipo"].casefold():
+        lineas.append(p["tipo"].capitalize())
+    lineas.append(f"Coordenadas: ({p['x']}, {p['y']})")
     if p["tipo"] == "candidato":
         lineas.append(f"Radio: {p['radio']}   Altura: {p['altura']}")
         for torre in plan.torres:
@@ -184,10 +201,13 @@ def detalles(grafo, elegido, ruta, plan, fuente, ancho):
         lineas.append("Sin vecinos")
     for vecino, id_arista in vecinos.items():
         c = grafo.conexiones[id_arista]
-        lineas.append(f"{vecino} · {id_arista} ({c['tipo']})")
+        lineas.append(f"{vecino} · {c['tipo'].capitalize()} {id_arista}")
         if c["habilitada"]:
+            tiempos = []
             for medio, tiempo in c["tiempos"].items():
-                lineas.append(f"   {medio}: {tiempo:g} s")
+                nombre = "A pie" if medio == "pie" else medio.capitalize()
+                tiempos.append(f"{nombre} {tiempo:g} s")
+            lineas.append("   " + " · ".join(tiempos))
         else:
             lineas.append("   Cerrada")
         if c["tipo"] == "puente":
@@ -199,6 +219,7 @@ def detalles(grafo, elegido, ruta, plan, fuente, ancho):
                 lineas.append(
                     f"   Reparación: {reparacion['duracion']:g} s, {reparacion['personas']} personas"
                 )
+        lineas.append("")
     if grafo.red == "GM":
         lineas.extend(
             ["", "Ruta inicial", " → ".join(ruta.ruta), f"Tiempo: {ruta.tiempo:g} s"]
@@ -206,57 +227,42 @@ def detalles(grafo, elegido, ruta, plan, fuente, ancho):
     return [parte for linea in lineas for parte in ajustar_lineas(linea, fuente, ancho)]
 
 
-def dibujar_inicio(pantalla, fuente, titulo, distribucion):
-    texto(pantalla, titulo, "Defensa del corredor", (24, 17), "white")
-    boton(pantalla, fuente, distribucion.abrir, "Abrir escenario JSON", True)
-    boton(pantalla, fuente, distribucion.salir, "Salir", False)
-    area = distribucion.area
-    pygame.draw.rect(pantalla, "#F6FAF1", area, border_radius=14)
-    x, y = area.x + 24, area.y + 28
-    texto(pantalla, titulo, "Defiende la salida del laberinto", (x, y))
-    for i, linea in enumerate(ajustar_lineas(OBJETIVO, fuente, area.width - 48)):
-        texto(pantalla, fuente, linea, (x, y + 45 + i * 22))
-    texto(pantalla, titulo, "GE · Despliega a tus soldados", (x, y + 125))
-    for i, linea in enumerate(ajustar_lineas(
-        "Compra en Base y lleva refuerzos a las torres para que empiecen a atacar.", fuente, area.width - 48
-    )):
-        texto(pantalla, fuente, linea, (x, y + 167 + i * 22))
-    texto(pantalla, titulo, "GM · Sigue al convoy", (x, y + 220))
-    for i, linea in enumerate(ajustar_lineas(
-        "El convoy avanza solo. Desde GM puedes ver su ruta, sus máquinas y sus puntos de vida.",
-        fuente, area.width - 48,
-    )):
-        texto(pantalla, fuente, linea, (x, y + 262 + i * 22))
-    panel = distribucion.panel
-    pygame.draw.rect(pantalla, "#F6FAF1", panel, border_radius=14)
-    texto(pantalla, titulo, "Elige una partida", (panel.x + 18, y))
-    opciones = (
-        ("mapas_prueba.json", "Aprende a comprar y enviar tu primer soldado."),
-        ("operaciones.json", "Practica el derrumbe, la reparación y el reparto del helicóptero."),
-    )
-    for i, (archivo, detalle) in enumerate(opciones):
-        fila = y + 66 + i * 105
-        texto(pantalla, fuente, archivo, (panel.x + 18, fila), "#296952")
-        for j, linea in enumerate(ajustar_lineas(detalle, fuente, panel.width - 36)):
-            texto(pantalla, fuente, linea, (panel.x + 18, fila + 25 + j * 22))
+def preparar_iconos(recursos):
+    # Reutilizamos el dibujo del mapa y lo reducimos una sola vez al abrir el visor.
+    iconos = {}
+    for tipo in ("base", "torre", "entrada", "salida", "infanteria", "francotirador",
+                 "artillero", "tanque", "camion", "robot"):
+        lienzo = pygame.Surface((160, 160), pygame.SRCALPHA)
+        if recursos.dibujar_sprite(lienzo, tipo, (80, 80)):
+            zona = lienzo.get_bounding_rect()
+            if zona.width and zona.height:
+                medida = zona.fit(pygame.Rect(0, 0, 30, 20)).size
+                iconos[tipo] = pygame.transform.scale(lienzo.subsurface(zona), medida)
+    return iconos
 
 
-def dibujar_indicacion(pantalla, fuente, negrita, rect, indicacion):
+def dibujar_indicacion(pantalla, fuente, negrita, rect, indicacion, retrato=None):
     pygame.draw.rect(pantalla, "#EEF5E8", rect, border_radius=9)
-    texto(pantalla, negrita, indicacion.titulo, (rect.x + 12, rect.y + 3))
-    for i, linea in enumerate(ajustar_lineas(indicacion.texto, fuente, rect.width - 24)):
-        texto(pantalla, fuente, linea, (rect.x + 12, rect.y + 23 + i * 16))
+    x = rect.x + 12
+    if retrato is not None:
+        marco = pygame.Rect(x, rect.y + 4, 52, rect.height - 8)
+        pygame.draw.rect(pantalla, "#385042", marco, border_radius=6)
+        pantalla.blit(retrato, retrato.get_rect(midbottom=(marco.centerx, marco.bottom)))
+        x = marco.right + 12
+    texto(pantalla, negrita, indicacion.titulo, (x, rect.y + 3))
+    for i, linea in enumerate(ajustar_lineas(indicacion.texto, fuente, rect.right - x - 12)):
+        texto(pantalla, fuente, linea, (x, rect.y + 23 + i * 16))
 
 
 def dibujar_vista_previa(
     pantalla, fuente, area, panel, grafo, centros, elegido, ruta, plan,
-    scroll, recursos, paisaje_ge, base, soldados_iniciales,
+    scroll, recursos, paisaje, base, soldados_iniciales,
 ):
     pygame.draw.rect(pantalla, "white", area, border_radius=12)
     pygame.draw.rect(pantalla, "white", panel, border_radius=12)
     pantalla.set_clip(area)
+    pantalla.blit(paisaje, area.topleft)
     if grafo.red == "GE":
-        pantalla.blit(paisaje_ge, area.topleft)
         torres = {torre.vertice for torre in plan.torres}
         dibujar_mapa(pantalla, fuente, grafo, centros, elegido, plan.aristas_arbol, recursos, torres)
         dibujar_conteo_base(pantalla, fuente, centros[base], soldados_iniciales)
@@ -270,23 +276,30 @@ def dibujar_vista_previa(
     lineas = detalles(grafo, elegido, ruta, plan, fuente, panel.width - 30)
     visibles = (panel.height - 30) // 24
     for i, linea in enumerate(lineas[scroll : scroll + visibles]):
-        texto(pantalla, fuente, linea, (panel.x + 15, panel.y + 15 + i * 24))
+        y = panel.y + 15 + i * 24
+        if linea in (elegido, "Conexiones", "Ruta inicial"):
+            pygame.draw.rect(pantalla, "#E4EBD9", (panel.x + 8, y - 2, panel.width - 16, 23))
+        texto(pantalla, fuente, linea, (panel.x + 15, y))
     pantalla.set_clip(None)
 
 
-def dibujar_unidades_ge(pantalla, fuente, area, centros, encuadre, estado, base, medios, recursos):
+def dibujar_unidades_ge(pantalla, fuente, area, centros, encuadre, estado, ordenes, medios, recursos):
+    base = ordenes.motor.transporte.base
+    tipos = {soldado.id: soldado.tipo for soldado in ordenes.motor.soldados}
     dibujar_conteo_base(pantalla, fuente, centros[base], len(estado.soldados_en_base))
-    if medios.mostrar_en_base(estado.soldados_en_base):
+    soldado = medios.soldado_en_base(estado.soldados_en_base)
+    if soldado is not None:
         x, y = centros[base]
-        recursos.dibujar_sprite(pantalla, "soldado", (x - 28, y + 3))
+        dibujar_soldado(pantalla, recursos, tipos[soldado], (x - 39, y + 3))
     for torre in estado.torres:
         x, y = centros[torre["vertice"]]
-        etiqueta_mapa(pantalla, fuente, f"{torre['ocupados']}/{torre['capacidad']}", (x, y - 19))
-        if medios.mostrar_en_torre(torre["soldados"]):
-            recursos.dibujar_sprite(pantalla, "soldado", (x - 28, y + 3))
+        etiqueta_mapa(pantalla, fuente, f"{torre['ocupados']}/{torre['capacidad']}", (x, y - 25))
+        soldado = medios.soldado_en_torre(torre["soldados"])
+        if soldado is not None:
+            dibujar_soldado(pantalla, recursos, tipos[soldado], (x - 39, y + 3))
     for vertice, (cantidad, direccion) in estado.motos_en_destino.items():
         x, y = centros[vertice]
-        recursos.dibujar_sprite(pantalla, "moto", (x + 33, y + 7), direccion)
+        recursos.dibujar_sprite(pantalla, "moto", (x + 40, y + 7), direccion)
         if cantidad > 1:
             etiqueta_mapa(pantalla, fuente, f"×{cantidad}", (x + 50, y - 3))
 
@@ -294,9 +307,12 @@ def dibujar_unidades_ge(pantalla, fuente, area, centros, encuadre, estado, base,
     for viaje in estado.traslados:
         centro = punto_en_pantalla(viaje["x"], viaje["y"], area, encuadre)
         medio = viaje["medio"]
-        sprite = "soldado" if medio == "pie" else medio
-        direccion = viaje["direccion"] if medio in ("pie", "moto") else None
-        if not recursos.dibujar_sprite(pantalla, sprite, centro, direccion):
+        direccion = viaje["direccion"]
+        if medio == "pie":
+            dibujado = dibujar_soldado(pantalla, recursos, tipos[viaje["soldados"][0]], centro, direccion)
+        else:
+            dibujado = recursos.dibujar_sprite(pantalla, medio, centro, direccion)
+        if not dibujado:
             pygame.draw.circle(pantalla, "#214F80", centro, 11)
             texto(pantalla, fuente, marcas[medio], (centro[0] - 5, centro[1] - 10), "white")
         if viaje["espera"]:
@@ -308,16 +324,46 @@ def dibujar_unidades_ge(pantalla, fuente, area, centros, encuadre, estado, base,
         etiqueta_mapa(pantalla, fuente, f"{reparacion['restante']:.1f} s", (centro[0], centro[1] + 26))
 
 
+def dibujar_soldado(pantalla, recursos, tipo, centro, direccion=None):
+    return recursos.dibujar_sprite(pantalla, tipo, centro, direccion) or recursos.dibujar_sprite(
+        pantalla, "soldado", centro, direccion,
+    )
+
+
+def dibujar_convoy(pantalla, fuente, centro, centros, estado, recursos):
+    convoy = estado.convoy
+    origen = centros.get(convoy["origen_actual"])
+    destino = centros.get(convoy["destino_actual"])
+    dx, dy = (1, 0) if origen is None or destino is None else (
+        destino[0] - origen[0], destino[1] - origen[1],
+    )
+    largo = hypot(dx, dy) or 1
+    tipos = list(dict.fromkeys(maquina["tipo"] for maquina in estado.maquinas if maquina["viva"]))
+    for i, tipo in enumerate(tipos):
+        desplazamiento = ((len(tipos) - 1) / 2 - i) * 35
+        punto = (
+            round(centro[0] + dx / largo * desplazamiento),
+            round(centro[1] + dy / largo * desplazamiento),
+        )
+        nombre = "robot" if tipo == "soldado_robot" else tipo
+        if not recursos.dibujar_sprite(pantalla, nombre, punto, (dx, dy)):
+            if not recursos.dibujar_sprite(pantalla, "convoy", punto, (dx, dy)):
+                pygame.draw.circle(pantalla, "white", punto, 9)
+                pygame.draw.circle(pantalla, "#B45134", punto, 7)
+    if convoy["maquinas_vivas"] > 1:
+        etiqueta_mapa(pantalla, fuente, f'{convoy["maquinas_vivas"]} en convoy', (centro[0], centro[1] - 24))
+
+
 def dibujar_partida(
     pantalla, fuente, titulo, area, grafo, centros, encuadre, estado, ordenes,
-    rutas_ge, recursos, paisaje_ge, panel_actual, medios,
+    rutas_ge, recursos, paisaje, panel_actual, medios,
 ):
     nombre = "Red elevada · Tus órdenes" if grafo.red == "GE" else "Laberinto · Avance del convoy"
     texto(pantalla, titulo, nombre, (24, 17), "white")
     pygame.draw.rect(pantalla, "white", area, border_radius=12)
     pantalla.set_clip(area)
+    pantalla.blit(paisaje, area.topleft)
     if grafo.red == "GE":
-        pantalla.blit(paisaje_ge, area.topleft)
         torres = {torre["vertice"] for torre in estado.torres}
         pie = rutas_ge.get("pie")
         moto = rutas_ge.get("moto")
@@ -326,7 +372,13 @@ def dibujar_partida(
         aristas_reparacion = ()
         destinos = ()
         elegido = ordenes.destino_ruta if panel_actual == "ruta" else None
-        if panel_actual == "principal":
+        if panel_actual == "principal" and ordenes.reparando:
+            reparacion = ordenes.reparaciones
+            reparacion.actualizar()
+            if reparacion.puente is not None:
+                elegido = reparacion.origen
+                aristas_reparacion = (reparacion.puente,)
+        elif panel_actual == "principal":
             elegido = ordenes.origen if ordenes.modo == "origen" else ordenes.destino
             vista = ordenes.vista_orden()
             destinos = ordenes.destinos_disponibles()
@@ -335,8 +387,6 @@ def dibujar_partida(
                     aristas_pie = vista.aristas
                 elif ordenes.medio == "moto":
                     aristas_moto = vista.aristas
-                elif ordenes.medio == "reparar":
-                    aristas_reparacion = vista.aristas
                 else:
                     pygame.draw.line(
                         pantalla, "#356CAA", centros[ordenes.origen], centros[ordenes.destino], 4,
@@ -347,8 +397,7 @@ def dibujar_partida(
             aristas_reparacion=aristas_reparacion,
         )
         dibujar_unidades_ge(
-            pantalla, fuente, area, centros, encuadre, estado, ordenes.motor.transporte.base,
-            medios, recursos,
+            pantalla, fuente, area, centros, encuadre, estado, ordenes, medios, recursos,
         )
         pantalla.set_clip(None)
         return
@@ -359,9 +408,7 @@ def dibujar_partida(
     dibujar_mapa(pantalla, fuente, grafo, centros, None, aristas_ruta, recursos)
     if convoy["maquinas_vivas"] > 0:
         centro = punto_en_pantalla(convoy["x"], convoy["y"], area, encuadre)
-        if not recursos.dibujar_sprite(pantalla, "convoy", centro):
-            pygame.draw.circle(pantalla, "white", centro, 9)
-            pygame.draw.circle(pantalla, "#B45134", centro, 7)
+        dibujar_convoy(pantalla, fuente, centro, centros, estado, recursos)
     pantalla.set_clip(None)
 
 
@@ -390,40 +437,47 @@ def lineas_consulta(red, estado, rutas_ge):
     ]
 
 
-def lineas_registro(ordenes, solo_operaciones):
-    eventos = [(i, 1, evento) for i, evento in enumerate(ordenes.motor.eventos)]
-    eventos.extend((i, 0, evento) for i, evento in ordenes.rechazos)
-    eventos.sort(key=lambda entrada: entrada[:2])
-    lineas = []
-    for _, _, evento in reversed(eventos):
-        tipo = evento["tipo"]
-        if solo_operaciones and tipo == "ATAQUE":
-            continue
-        prefijo = ""
-        if tipo in ("ORDEN_RECHAZADA", "COMPRA_RECHAZADA"):
-            prefijo = "Rechazada · "
-        elif tipo in ("COMPRA", "TRASLADO", "REPARACION"):
-            prefijo = "Aceptada · "
-        lineas.append(f"{evento['tiempo']:.2f} s · {prefijo}{evento['detalle']}")
-    return lineas or ["Todavía no hay eventos."]
+ALTO_FILA_MAQUINA = 39
 
 
-def lineas_del_panel(panel_actual, red, estado, ordenes, rutas_ge, solo_operaciones, fuente, ancho):
-    if panel_actual == "ruta":
-        mensajes = lineas_consulta(red, estado, rutas_ge)
-    elif panel_actual == "registro":
-        mensajes = lineas_registro(ordenes, solo_operaciones)
-    else:
-        mensajes = [
-            f"{m['id']} · {m['tipo']} · {m['hp_actual']:g}/{m['hp_maximo']:g} HP"
-            for m in estado.maquinas
-        ]
-    return [linea for mensaje in mensajes for linea in ajustar_lineas(mensaje, fuente, ancho)]
+def filas_convoy(panel):
+    return max(1, (panel.height - 132) // ALTO_FILA_MAQUINA)
+
+
+def dibujar_filas_convoy(pantalla, fuente, panel, maquinas, scroll, iconos):
+    x = panel.x + 16
+    ancho = panel.width - 32
+    nombres = {"camion": "Camión", "tanque": "Tanque", "soldado_robot": "Robot"}
+    texto(pantalla, fuente, "Máquinas del convoy", (x, panel.y + 68))
+    visibles = filas_convoy(panel)
+    for i, maquina in enumerate(maquinas[scroll:scroll + visibles]):
+        y = panel.y + 96 + i * ALTO_FILA_MAQUINA
+        viva = maquina["viva"]
+        fondo = "#EDF0E4" if viva else "#E3E3E0"
+        pygame.draw.rect(pantalla, fondo, (x, y, ancho, 35), border_radius=4)
+        tipo = maquina["tipo"]
+        icono = iconos.get("robot" if tipo == "soldado_robot" else tipo)
+        if icono is not None:
+            pantalla.blit(icono, icono.get_rect(center=(x + 20, y + 17)))
+        nombre = nombres.get(tipo, tipo)
+        texto(pantalla, fuente, f"{maquina['id']} · {nombre}", (x + 42, y + 5))
+        actual, maximo = maquina["hp_actual"], maquina["hp_maximo"]
+        vida = f"{actual:g}/{maximo:g} HP" if viva else "Destruida"
+        rotulo = fuente.render(vida, True, "#33463A")
+        pantalla.blit(rotulo, rotulo.get_rect(topright=(x + ancho - 8, y + 2)))
+        barra = pygame.Rect(x + ancho // 2, y + 24, ancho // 2 - 8, 6)
+        pygame.draw.rect(pantalla, "#CBD1C6", barra)
+        proporcion = max(0, min(1, actual / maximo)) if maximo else 0
+        relleno = barra.copy()
+        relleno.width = round(barra.width * proporcion)
+        pygame.draw.rect(pantalla, "#43785B" if proporcion > 0.3 else "#AE6636", relleno)
+    if len(maquinas) > visibles:
+        texto(pantalla, fuente, "Rueda para recorrer", (x, panel.bottom - 25))
 
 
 def dibujar_panel_partida(
     pantalla, fuente, panel, red, estado, ordenes, panel_actual, filtro, solo_operaciones,
-    lineas, scroll, visibles, sugerencia,
+    lineas, scroll, visibles, sugerencia, iconos, registro,
 ):
     pygame.draw.rect(pantalla, "white", panel, border_radius=12)
     pantalla.set_clip(panel)
@@ -437,14 +491,14 @@ def dibujar_panel_partida(
 
     if panel_actual == "principal" and red == "GE":
         ordenes.dibujar(pantalla, fuente, sugerencia)
+    elif panel_actual == "principal" and red == "GM":
+        dibujar_filas_convoy(pantalla, fuente, panel, estado.maquinas, scroll, iconos)
+    elif panel_actual == "registro":
+        registro.actualizar(ordenes, solo_operaciones, fuente, panel.width - 32)
+        registro.dibujar(pantalla, fuente, panel, filtro, solo_operaciones)
     else:
-        if panel_actual == "ruta" and red == "GE":
+        if red == "GE":
             ordenes.dibujar_marcadores(pantalla, fuente)
-        elif panel_actual == "registro":
-            etiqueta = "Mostrar también ataques" if solo_operaciones else "Ocultar ataques"
-            boton(pantalla, fuente, filtro, etiqueta, True)
-        elif panel_actual == "principal":
-            texto(pantalla, fuente, "Máquinas del convoy", (x, y + 76))
         if len(lineas) > visibles:
             texto(pantalla, fuente, "Rueda para recorrer", (x, panel.bottom - 25))
         for i, linea in enumerate(lineas[scroll : scroll + visibles]):
@@ -478,9 +532,17 @@ def abrir_visor():
     pygame.init()
     ventana = pygame.display.set_mode(TAMANO_INICIAL, pygame.RESIZABLE)
     pantalla = lienzo_para(ventana)
+    velo = pygame.Surface(pantalla.get_size(), pygame.SRCALPHA)
     distribucion = DistribucionVisor(pantalla.get_size())
     recursos = RecursosMapa()
-    pygame.display.set_caption("Defensa del corredor")
+    iconos = preparar_iconos(recursos)
+    menu = MenuInicio()
+    menu.ajustar(pantalla.get_size())
+    retrato = menu.retrato
+    if retrato is not None:
+        tamano = retrato.get_rect().fit(pygame.Rect(0, 0, 48, 46)).size
+        retrato = pygame.transform.smoothscale(retrato, tamano)
+    pygame.display.set_caption(TITULO_JUEGO)
     fuente = pygame.font.SysFont("segoeui", 17)
     negrita = pygame.font.SysFont("segoeui", 17, bold=True)
     titulo = pygame.font.SysFont("segoeui", 29, bold=True)
@@ -494,6 +556,8 @@ def abrir_visor():
     abierta = True
     while abierta:
         segundos = reloj.tick(30) / 1000
+        if pantalla_actual == "inicio":
+            menu.actualizar()
         if pantalla_actual == "partida":
             tiempo_objetivo += segundos
             motor.ejecutar(hasta=tiempo_objetivo)
@@ -502,6 +566,7 @@ def abrir_visor():
                 pantalla_actual = "resultado"
                 panel_actual = "registro"
                 scroll_panel = 0
+                registro.volver_al_inicio()
 
         for evento in pygame.event.get():
             if evento.type == pygame.QUIT:
@@ -513,9 +578,11 @@ def abrir_visor():
                 else:
                     ventana = pygame.display.get_surface()
                 pantalla = lienzo_para(ventana)
+                velo = pygame.Surface(pantalla.get_size(), pygame.SRCALPHA)
                 distribucion = DistribucionVisor(pantalla.get_size())
+                menu.ajustar(pantalla.get_size())
                 if escenario is not None:
-                    encuadre, centros_por_red, paisaje_ge = preparar_mapas(
+                    encuadre, centros_por_red, paisajes = preparar_mapas(
                         ge, gm, distribucion.area, recursos,
                     )
                 if ordenes is not None:
@@ -533,34 +600,41 @@ def abrir_visor():
             if clic or rueda:
                 raton = evento.pos if clic else pygame.mouse.get_pos()
                 pos = posicion_en_lienzo(raton, ventana, pantalla)
-            if clic and (
-                (pantalla_actual == "inicio" and distribucion.abrir.collidepoint(pos))
-                or (pantalla_actual == "vista_previa" and distribucion.abrir_otro.collidepoint(pos))
-            ):
+            nuevo = None
+            if pantalla_actual == "inicio":
+                if rueda and menu.panel.collidepoint(pos):
+                    menu.desplazar(evento.y)
+                if clic:
+                    if menu.salir.collidepoint(pos):
+                        abierta = False
+                        break
+                    ruta_elegida = menu.escenario_en(pos)
+                    if ruta_elegida is not None:
+                        nuevo = abrir_escenario(ruta_elegida)
+                    elif menu.abrir.collidepoint(pos):
+                        nuevo = elegir_archivo()
+            elif pantalla_actual == "vista_previa" and clic and distribucion.abrir_otro.collidepoint(pos):
                 nuevo = elegir_archivo()
-                if nuevo is not None:
-                    nombre, escenario = nuevo
-                    ordenes = None
-                    ge = escenario["ge"]
-                    gm = escenario["gm"]
-                    ruta = escenario["ruta_inicial"]
-                    plan = planificar_escenario(escenario)
-                    grafo, red = ge, "GE"
-                    base = buscar_posicion_unica(ge, "base")
-                    elegido = base
-                    soldados_iniciales = sum(escenario["soldados_iniciales"].values())
-                    encuadre, centros_por_red, paisaje_ge = preparar_mapas(
-                        ge, gm, distribucion.area, recursos,
-                    )
-                    scroll = 0
-                    pantalla_actual = "vista_previa"
+
+            if nuevo is not None:
+                nombre, escenario = nuevo
+                ordenes = None
+                ge = escenario["ge"]
+                gm = escenario["gm"]
+                ruta = escenario["ruta_inicial"]
+                plan = planificar_escenario(escenario)
+                grafo, red = ge, "GE"
+                base = buscar_posicion_unica(ge, "base")
+                elegido = base
+                soldados_iniciales = sum(escenario["soldados_iniciales"].values())
+                encuadre, centros_por_red, paisajes = preparar_mapas(
+                    ge, gm, distribucion.area, recursos,
+                )
+                scroll = 0
+                pantalla_actual = "vista_previa"
                 continue
 
-            if pantalla_actual == "inicio" and clic:
-                if distribucion.salir.collidepoint(pos):
-                    abierta = False
-                    break
-            elif pantalla_actual == "vista_previa":
+            if pantalla_actual == "vista_previa":
                 if rueda and distribucion.panel.collidepoint(pos):
                     total_lineas = len(detalles(
                         grafo, elegido, ruta, plan, fuente, distribucion.panel.width - 30,
@@ -574,7 +648,8 @@ def abrir_visor():
                     motor = crear_motor(escenario, plan)
                     motor.iniciar()
                     estado = motor.snapshot()
-                    ordenes = OrdenesGE(motor, distribucion.panel)
+                    ordenes = OrdenesGE(motor, distribucion.panel, iconos)
+                    registro = RegistroPartida()
                     medios = MediosTraslado()
                     red_partida = "GE"
                     panel_actual = "principal" if not motor.detenida else "registro"
@@ -600,8 +675,13 @@ def abrir_visor():
                 if rueda and distribucion.panel.collidepoint(pos):
                     if panel_actual == "principal" and red_partida == "GE":
                         ordenes.desplazar(evento.y)
+                    elif panel_actual == "registro":
+                        registro.desplazar(evento.y, distribucion.panel)
                     else:
-                        maximo = max(0, len(lineas_panel) - distribucion.lineas_panel)
+                        if panel_actual == "principal" and red_partida == "GM":
+                            maximo = max(0, len(estado.maquinas) - filas_convoy(distribucion.panel))
+                        else:
+                            maximo = max(0, len(lineas_panel) - distribucion.lineas_panel)
                         scroll_panel = max(0, min(scroll_panel - evento.y, maximo))
                 if clic:
                     pestana = next((
@@ -610,7 +690,7 @@ def abrir_visor():
                     ), None)
                     if panel_actual == "registro" and distribucion.filtro.collidepoint(pos):
                         solo_operaciones = not solo_operaciones
-                        scroll_panel = 0
+                        registro.volver_al_inicio()
                     elif pantalla_actual == "resultado":
                         if distribucion.volver_partida.collidepoint(pos):
                             pantalla_actual = "inicio"
@@ -646,7 +726,8 @@ def abrir_visor():
         pantalla.fill("#DDE8DB")
         pygame.draw.rect(pantalla, "#203D35", (0, 0, pantalla.get_width(), 108))
         if pantalla_actual == "inicio":
-            dibujar_inicio(pantalla, fuente, titulo, distribucion)
+            raton = posicion_en_lienzo(pygame.mouse.get_pos(), ventana, pantalla)
+            menu.dibujar(pantalla, fuente, raton)
         elif pantalla_actual == "vista_previa":
             guia = presentar_escenario(escenario["guia"])
             texto(pantalla, titulo, guia.titulo, (24, 17), "white")
@@ -659,12 +740,12 @@ def abrir_visor():
             scroll = min(scroll, max(0, total_lineas - distribucion.lineas_previa))
             dibujar_vista_previa(
                 pantalla, fuente, area, panel, grafo, centros_por_red[red], elegido, ruta, plan,
-                scroll, recursos, paisaje_ge, base, soldados_iniciales,
+                scroll, recursos, paisajes[red], base, soldados_iniciales,
             )
             indicacion = Indicacion(
                 f"{nombre} · Antes de empezar", guia.texto + " Iniciar partida abre las órdenes en GE.",
             )
-            dibujar_indicacion(pantalla, fuente, negrita, distribucion.pie, indicacion)
+            dibujar_indicacion(pantalla, fuente, negrita, distribucion.pie, indicacion, retrato)
         else:
             grafo_partida = motor.transporte.ge if red_partida == "GE" else motor.grafo
             rutas_ge = {}
@@ -680,20 +761,27 @@ def abrir_visor():
             dibujar_partida(
                 pantalla, fuente, titulo, area, grafo_partida,
                 centros_por_red[red_partida], encuadre, estado, ordenes,
-                rutas_ge, recursos, paisaje_ge, panel_actual, medios,
+                rutas_ge, recursos, paisajes[red_partida], panel_actual, medios,
             )
-            lineas_panel = lineas_del_panel(
-                panel_actual, red_partida, estado, ordenes, rutas_ge, solo_operaciones,
-                fuente, panel.width - 32,
-            )
+            lineas_panel = []
+            if panel_actual == "ruta":
+                lineas_panel = [
+                    linea
+                    for mensaje in lineas_consulta(red_partida, estado, rutas_ge)
+                    for linea in ajustar_lineas(mensaje, fuente, panel.width - 32)
+                ]
             visibles = distribucion.lineas_panel
-            scroll_panel = min(scroll_panel, max(0, len(lineas_panel) - visibles))
+            total = len(lineas_panel)
+            if panel_actual == "principal" and red_partida == "GM":
+                total = len(estado.maquinas)
+                visibles = filas_convoy(panel)
+            scroll_panel = min(scroll_panel, max(0, total - visibles))
             dibujar_panel_partida(
                 pantalla, fuente, panel, red_partida, estado, ordenes, panel_actual,
                 distribucion.filtro, solo_operaciones, lineas_panel, scroll_panel,
-                visibles, indicacion.accion,
+                visibles, indicacion.accion, iconos, registro,
             )
-            dibujar_indicacion(pantalla, fuente, negrita, distribucion.pie, indicacion)
+            dibujar_indicacion(pantalla, fuente, negrita, distribucion.pie, indicacion, retrato)
             if pantalla_actual == "partida":
                 boton(pantalla, fuente, distribucion.pausar, "Pausa", False)
                 boton(pantalla, fuente, distribucion.tab_ge, "Elevado · GE", red_partida == "GE")
@@ -702,6 +790,12 @@ def abrir_visor():
                 for (clave, rect), etiqueta in zip(distribucion.pestanas_panel.items(), nombres):
                     boton(pantalla, fuente, rect, etiqueta, panel_actual == clave)
             else:
+                # El panel de pausa o resultado se pinta encima del velo.
+                velo.fill((18, 30, 24, 145))
+                if pantalla_actual == "resultado":
+                    pantalla.blit(velo, area.topleft, area)
+                else:
+                    pantalla.blit(velo, (0, 0))
                 cuadro = distribucion.cuadro
                 pygame.draw.rect(pantalla, "white", cuadro, border_radius=12)
                 pygame.draw.rect(pantalla, "#28584D", cuadro, width=2, border_radius=12)

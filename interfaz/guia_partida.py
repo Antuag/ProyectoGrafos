@@ -31,7 +31,7 @@ def _indicar_envio(ordenes, cantidad, medio, titulo, descripcion):
     if len(ordenes.seleccion) != cantidad:
         grupo = "un soldado" if cantidad == 1 else f"{cantidad} soldados"
         return Indicacion(titulo, f"Marca {grupo} en la lista de Base.")
-    nombres = {"pie": "A pie", "moto": "Moto", "reparar": "Reparar", "helicoptero": "Helicóptero"}
+    nombres = {"pie": "A pie", "moto": "Moto", "helicoptero": "Helicóptero"}
     if ordenes.medio != medio:
         return Indicacion(titulo, f"Elige {nombres[medio]} en el panel de órdenes.")
     if ordenes.destino != "Mirador":
@@ -44,6 +44,13 @@ def _indicar_envio(ordenes, cantidad, medio, titulo, descripcion):
 def indicar_partida(guia, estado, eventos, ordenes, red, panel):
     if estado.motivo_cierre is not None:
         return Indicacion("Fin de partida", "El Registro conserva las órdenes y la causa del resultado.")
+    if red == "GE" and panel == "principal" and ordenes.reparando:
+        if ordenes.reparaciones.puente is None:
+            return Indicacion("Reparación de puentes", "Los cruces en moto desgastan los puentes.")
+        return Indicacion(
+            "Reparación de puentes",
+            "El tramo dorado indica el puente seleccionado. Puedes seguir el avance en el panel y en el mapa.",
+        )
     mirador = next((torre for torre in estado.torres if torre["vertice"] == "Mirador"), None)
     if mirador is None or (guia == "puente_y_vuelo" and "P1" not in estado.puentes):
         guia = None
@@ -89,9 +96,9 @@ def indicar_partida(guia, estado, eventos, ordenes, red, panel):
                     ordenes, 1, "pie", "P1 cayó · Usa el desvío",
                     "Pulsa Enviar soldados para que el tercero camine por Cruce y llene Mirador.",
                 )
-            return _indicar_envio(
-                ordenes, 2, "reparar", "Reconstruye P1",
-                "Pulsa Confirmar reparación. Dos soldados de Base trabajarán durante 5 segundos.",
+            return Indicacion(
+                "Reconstruye P1",
+                "Abre Reparar, elige Base, marca dos soldados y pulsa Confirmar reparación.",
             )
         if len(estado.soldados_en_base) < 4:
             return Indicacion(

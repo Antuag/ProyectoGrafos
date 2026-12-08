@@ -3,6 +3,7 @@ from typing import NamedTuple
 import pygame
 
 from interfaz.componentes import ajustar_lineas, boton, casilla, texto, vertice_en_clic
+from interfaz.reparaciones_ge import ReparacionesGE
 from modelo.catalogo import SOLDADOS
 
 
@@ -25,12 +26,15 @@ class VistaOrden(NamedTuple):
 class OrdenesGE:
     """Prepara una orden en GE y la ejecuta cuando el jugador confirma."""
 
-    def __init__(self, motor, panel):
+    def __init__(self, motor, panel, iconos=None):
+        self.iconos = iconos or {}
         self.motor = motor
         self.origen = motor.transporte.base
         self.destino = None
         self.modo = "destino"
         self.medio = None
+        self.reparando = False
+        self.reparaciones = ReparacionesGE(motor, panel)
         self.seleccion = set()
         self.scroll = 0
         self.tipo_compra = None
@@ -50,6 +54,7 @@ class OrdenesGE:
 
     def ajustar_panel(self, panel):
         self.panel = panel
+        self.reparaciones.ajustar_panel(panel)
         x, y = panel.x + 16, panel.y
         ancho = panel.width - 32
         mitad = (ancho - 8) // 2
@@ -86,6 +91,9 @@ class OrdenesGE:
         return disponibles[self.scroll : self.scroll + len(self.soldados)]
 
     def desplazar(self, cantidad):
+        if self.reparando:
+            self.reparaciones.desplazar(cantidad)
+            return
         maximo = max(0, len(self._disponibles()) - len(self.soldados))
         self.scroll = max(0, min(self.scroll - cantidad, maximo))
 
@@ -109,6 +117,12 @@ class OrdenesGE:
             self.destino_ruta = vertice
 
     def clic(self, posicion, centros):
+        if self.reparando:
+            if self.reparaciones.volver.collidepoint(posicion):
+                self.reparando = False
+            else:
+                self.reparaciones.clic(posicion)
+            return
         for tipo, rect in self.compras.items():
             if rect.collidepoint(posicion):
                 if self.tipo_compra != tipo:
@@ -131,8 +145,12 @@ class OrdenesGE:
                 return
         for medio, rect in self.ordenes.items():
             if rect.collidepoint(posicion):
-                self.medio = medio
-                self.modo = "destino"
+                if medio == "reparar":
+                    self.reparando = True
+                    self.reparaciones.abrir()
+                else:
+                    self.medio = medio
+                    self.modo = "destino"
                 return
         if self.confirmar.collidepoint(posicion):
             if self.vista_orden().valida:
@@ -178,13 +196,6 @@ class OrdenesGE:
     def _preparar(self, destino, ids):
         transporte = self.motor.transporte
         try:
-            if self.medio == "reparar":
-                arista = transporte.ge.adyacencia[self.origen].get(destino)
-                _, reglas = transporte.preparar_reparacion(arista, self.origen, ids)
-                return VistaOrden(
-                    f"Reparar {arista} durante {reglas['duracion']:g} s. "
-                    "Los soldados volverán al origen.", True, (arista,),
-                )
             if self.medio == "helicoptero":
                 _, costo, duracion = transporte.preparar_vuelo(self.origen, destino, ids)
                 detalle = (
@@ -237,11 +248,7 @@ class OrdenesGE:
         transporte = self.motor.transporte
         ids = sorted(self.seleccion)
         try:
-            if medio == "reparar":
-                arista = transporte.ge.adyacencia[self.origen].get(self.destino)
-                transporte.reparar_puente(arista, self.origen, ids)
-                respuesta = f"Comenzó la reparación de {arista} con {len(ids)} soldados."
-            elif medio == "helicoptero":
+            if medio == "helicoptero":
                 transporte.enviar_helicoptero(self.origen, self.destino, ids)
                 respuesta = f"Vuelo a {self.destino} con {len(ids)} soldados. Quedan {transporte.usos_restantes} usos."
             else:
@@ -277,13 +284,22 @@ class OrdenesGE:
 
     def _dibujar_tienda(self, pantalla, fuente, sugerencia):
         x, y = self.panel.x + 16, self.panel.y
-        texto(pantalla, fuente, "Tienda de Base · Precio por soldado", (x, y + 51))
+        texto(pantalla, fuente, "Reclutar en Base", (x, y + 51))
         for tipo, rect in self.compras.items():
             nombre = NOMBRES_SOLDADO[tipo]
-            boton(
-                pantalla, fuente, rect, f"{nombre} · {SOLDADOS[tipo].costo:g}",
-                tipo == self.tipo_compra,
-            )
+            elegida = tipo == self.tipo_compra
+            fondo = "#36533E" if elegida else "#E8EDDF"
+            tinta = "white" if elegida else "#253E31"
+            pygame.draw.rect(pantalla, fondo, rect, border_radius=4)
+            if elegida:
+                pygame.draw.rect(pantalla, "#DDB65B", (rect.x, rect.y, 4, rect.height))
+            icono = self.iconos.get(tipo)
+            if icono is not None:
+                pantalla.blit(icono, icono.get_rect(center=(rect.x + 22, rect.centery)))
+            etiqueta = fuente.render(nombre, True, tinta)
+            pantalla.blit(etiqueta, etiqueta.get_rect(midleft=(rect.x + 42, rect.centery)))
+            precio = fuente.render(f"{SOLDADOS[tipo].costo:g}", True, tinta)
+            pantalla.blit(precio, precio.get_rect(midright=(rect.right - 9, rect.centery)))
         puede_confirmar = self.tipo_compra is not None
         boton(
             pantalla, fuente, self.confirmar_compra, "Comprar",
@@ -302,7 +318,8 @@ class OrdenesGE:
 
     def _dibujar_soldados(self, pantalla, fuente):
         x, y = self.panel.x + 16, self.panel.y
-        texto(pantalla, fuente, f"Origen: {self.origen}", (x, y + 181))
+        pygame.draw.line(pantalla, "#ACBAA7", (x, y + 175), (self.panel.right - 16, y + 175))
+        texto(pantalla, fuente, f"Orden desde {self.origen}", (x, y + 181))
         boton(
             pantalla, fuente, self.cambiar_origen,
             "Cancelar cambio" if self.modo == "origen" else "Elegir origen",
@@ -323,6 +340,9 @@ class OrdenesGE:
             texto(pantalla, fuente, mensaje, (x, y + 233))
 
     def dibujar(self, pantalla, fuente, sugerencia=None):
+        if self.reparando:
+            self.reparaciones.dibujar(pantalla, fuente)
+            return
         x, y = self.panel.x + 16, self.panel.y
         ancho = self.panel.width - 32
         self._dibujar_tienda(pantalla, fuente, sugerencia)
@@ -330,25 +350,30 @@ class OrdenesGE:
         texto(pantalla, fuente, "2. Elige transporte o reparación", (x, y + 279))
         for medio, rect in self.ordenes.items():
             boton(pantalla, fuente, rect, NOMBRES_ORDEN[medio], medio == self.medio)
+        if self.reparaciones.hay_puentes_pendientes():
+            pygame.draw.rect(pantalla, "#B9761F", self.ordenes["reparar"], width=2, border_radius=7)
 
         vista = self.vista_orden()
-        paso = "Marca el otro extremo" if self.medio == "reparar" else "Marca un destino"
-        texto(pantalla, fuente, f"3. {paso} en el mapa", (x, y + 333))
+        texto(pantalla, fuente, "3. Marca un destino en el mapa", (x, y + 333))
         fondo = "#E4EEE5" if vista.valida else "#F3F1EB"
-        pygame.draw.rect(pantalla, fondo, (x, y + 356, ancho, 83), border_radius=8)
         detalles = []
         if self.destino is not None and self.modo != "origen":
-            detalles.append(f"{self.origen} → {self.destino}")
+            resumen = f"{self.origen} → {self.destino} · Unidades: {len(self.seleccion)}"
+            if self.medio:
+                resumen += " · " + NOMBRES_ORDEN[self.medio]
+            detalles.extend(ajustar_lineas(resumen, fuente, ancho - 20))
         detalles += ajustar_lineas(vista.mensaje, fuente, ancho - 20)
-        for i, linea in enumerate(detalles[:4]):
+        alto_detalle = max(83, 6 + 19 * len(detalles))
+        self.confirmar.top = y + 356 + alto_detalle + 7
+        pygame.draw.rect(pantalla, fondo, (x, y + 356, ancho, alto_detalle), border_radius=8)
+        for i, linea in enumerate(detalles):
             texto(pantalla, fuente, linea, (x + 10, y + 358 + i * 19))
 
-        confirmacion = "Confirmar reparación" if self.medio == "reparar" else "Enviar soldados"
-        boton(pantalla, fuente, self.confirmar, confirmacion, vista.valida, habilitado=vista.valida)
+        boton(pantalla, fuente, self.confirmar, "Enviar soldados", vista.valida, habilitado=vista.valida)
 
         if self.aviso:
             prefijo = "Última acción" if self.aceptada else "Último rechazo"
             color = "#256855" if self.aceptada else "#9A3844"
             lineas = ajustar_lineas(f"{prefijo}: {self.aviso}", fuente, ancho)
             for i, linea in enumerate(lineas[:2]):
-                texto(pantalla, fuente, linea, (x, y + 488 + i * 19), color)
+                texto(pantalla, fuente, linea, (x, self.confirmar.bottom + 8 + i * 19), color)

@@ -60,9 +60,14 @@ class OrdenesGE:
         mitad = (ancho - 8) // 2
         self.cambiar_origen = pygame.Rect(x + ancho - 130, y + 178, 130, 27)
         self.marcar_ruta = {
-            "origen": pygame.Rect(x, y + 77, mitad, 30),
-            "destino": pygame.Rect(x + mitad + 8, y + 77, mitad, 30),
+            "origen": pygame.Rect(x, y + 97, mitad, 30),
+            "destino": pygame.Rect(x + mitad + 8, y + 97, mitad, 30),
         }
+        self.usar_ruta = {
+            "pie": pygame.Rect(x, panel.bottom - 62, mitad, 32),
+            "moto": pygame.Rect(x + mitad + 8, panel.bottom - 62, mitad, 32),
+        }
+        self.lineas_consulta = max(1, (panel.height - 250) // 22)
         self.compras = {
             tipo: pygame.Rect(x, y + 74 + i * 27, ancho - 108, 24)
             for i, tipo in enumerate(SOLDADOS)
@@ -100,21 +105,51 @@ class OrdenesGE:
     def abrir_consulta(self):
         self.origen_ruta = self.origen
         self.destino_ruta = self.destino
-        self.modo_ruta = "destino"
+        self.modo_ruta = "destino" if self.destino_ruta is None else None
 
-    def clic_ruta(self, posicion, centros):
+    def clic_ruta(self, posicion, centros, puentes):
+        for medio, rect in self.usar_ruta.items():
+            if rect.collidepoint(posicion):
+                rutas = self.consultar_rutas(puentes)
+                if not self._puede_usar_ruta(medio, rutas):
+                    return False
+                if self.origen != self.origen_ruta:
+                    self.seleccion.clear()
+                    self.scroll = 0
+                self.origen = self.origen_ruta
+                self.destino = self.destino_ruta
+                self.medio = medio
+                self.modo = "destino"
+                self.reparando = False
+                # A walking order requires exactly one soldier.
+                if medio == "pie" and len(self.seleccion) > 1:
+                    self.seleccion.clear()
+                return True
         for modo, rect in self.marcar_ruta.items():
             if rect.collidepoint(posicion):
                 self.modo_ruta = modo
-                return
+                return False
         vertice = vertice_en_clic(posicion, centros)
         if vertice is None:
-            return
+            return False
         if self.modo_ruta == "origen":
             self.origen_ruta = vertice
-            self.modo_ruta = "destino"
+            self.modo_ruta = "destino" if self.destino_ruta in (None, vertice) else None
         else:
             self.destino_ruta = vertice
+            self.modo_ruta = "destino" if vertice == self.origen_ruta else None
+        return False
+
+    def _permite_orden_en(self, vertice):
+        return vertice == self.motor.transporte.base or any(
+            torre.vertice == vertice for torre in self.motor.torres
+        )
+
+    def _puede_usar_ruta(self, medio, rutas):
+        return (
+            self.modo_ruta != "origen" and medio in rutas and rutas[medio].hay_ruta
+            and self._permite_orden_en(self.origen_ruta) and self._permite_orden_en(self.destino_ruta)
+        )
 
     def clic(self, posicion, centros):
         if self.reparando:
@@ -235,6 +270,8 @@ class OrdenesGE:
         if self.modo == "origen":
             return VistaOrden("Marca en el mapa el lugar donde están tus soldados.")
         if not self.seleccion:
+            if self.medio == "pie":
+                return VistaOrden(f"Selecciona un soldado de {self.origen} para enviarlo a pie.")
             return VistaOrden("Selecciona soldados en la lista del origen.")
         if self.medio is None:
             return VistaOrden("Elige cómo moverlos o selecciona Reparar.")
@@ -273,14 +310,39 @@ class OrdenesGE:
             "detalle": f"{orden}: {motivo}",
         }))
 
-    def dibujar_marcadores(self, pantalla, fuente):
-        destino = self.destino_ruta or "elige un punto del mapa"
-        texto(
-            pantalla, fuente, f"{self.origen_ruta} → {destino}",
-            (self.panel.x + 16, self.panel.y + 53),
-        )
+    def dibujar_consulta(self, pantalla, fuente, rutas, lineas, scroll):
+        x, y = self.panel.x + 16, self.panel.y
+        destino = self.destino_ruta or "sin elegir"
+        texto(pantalla, fuente, f"Origen: {self.origen_ruta}", (x, y + 51))
+        texto(pantalla, fuente, f"Destino: {destino}", (x, y + 73))
         for modo, rect in self.marcar_ruta.items():
             boton(pantalla, fuente, rect, f"Elegir {modo}", modo == self.modo_ruta)
+        if self.modo_ruta:
+            texto(pantalla, fuente, f"Haz clic en el {self.modo_ruta} del mapa.", (x, y + 127))
+        for i, linea in enumerate(lineas[scroll : scroll + self.lineas_consulta]):
+            color = {"A pie · verde en el mapa": "#20654D", "Moto · azul en el mapa": "#285A91"}.get(linea, "#24453D")
+            texto(pantalla, fuente, linea, (x, y + 147 + i * 22), color)
+
+        if self.modo_ruta == "origen":
+            ayuda = "Marca el origen para continuar."
+        elif not rutas:
+            ayuda = "Puedes usar una ruta cuando marques dos puntos distintos."
+        elif not self._permite_orden_en(self.origen_ruta) or not self._permite_orden_en(self.destino_ruta):
+            ayuda = "Para enviar, ambos puntos deben ser Base o torres construidas."
+        elif any(ruta.hay_ruta for ruta in rutas.values()):
+            ayuda = "Elige una ruta. Selecciona los soldados y confirma en Órdenes."
+        else:
+            ayuda = "Ningún medio tiene un camino habilitado hacia este destino."
+        for i, linea in enumerate(ajustar_lineas(ayuda, fuente, self.panel.width - 32)):
+            texto(pantalla, fuente, linea, (x, self.panel.bottom - 103 + i * 18))
+        for medio, rect in self.usar_ruta.items():
+            habilitada = self._puede_usar_ruta(medio, rutas)
+            boton(
+                pantalla, fuente, rect, f"Preparar {NOMBRES_ORDEN[medio].lower()}",
+                habilitada, habilitado=habilitada,
+            )
+        if len(lineas) > self.lineas_consulta:
+            texto(pantalla, fuente, "Usa la rueda para ver más detalles", (x, self.panel.bottom - 25))
 
     def _dibujar_tienda(self, pantalla, fuente, sugerencia):
         x, y = self.panel.x + 16, self.panel.y
@@ -354,7 +416,8 @@ class OrdenesGE:
             pygame.draw.rect(pantalla, "#B9761F", self.ordenes["reparar"], width=2, border_radius=7)
 
         vista = self.vista_orden()
-        texto(pantalla, fuente, "3. Marca un destino en el mapa", (x, y + 333))
+        paso = "Marca un destino en el mapa" if self.destino is None else "Revisa el destino y confirma"
+        texto(pantalla, fuente, f"3. {paso}", (x, y + 333))
         fondo = "#E4EEE5" if vista.valida else "#F3F1EB"
         detalles = []
         if self.destino is not None and self.modo != "origen":

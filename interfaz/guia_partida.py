@@ -44,6 +44,11 @@ def _indicar_envio(ordenes, cantidad, medio, titulo, descripcion):
 def indicar_partida(guia, estado, eventos, ordenes, red, panel):
     if estado.motivo_cierre is not None:
         return Indicacion("Fin de partida", "El Registro conserva las órdenes y la causa del resultado.")
+    if red == "GE" and panel == "ruta":
+        return Indicacion(
+            "Consulta de rutas en GE",
+            "Marca dos puntos en el mapa. Usa Preparar a pie o Preparar moto para llevar la ruta a Órdenes.",
+        )
     if red == "GE" and panel == "principal" and ordenes.reparando:
         if ordenes.reparaciones.puente is None:
             return Indicacion("Reparación de puentes", "Los cruces en moto desgastan los puentes.")

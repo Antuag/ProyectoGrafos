@@ -371,7 +371,11 @@ def dibujar_partida(
         aristas_moto = [tramo.id_arista for tramo in moto.tramos] if moto else []
         aristas_reparacion = ()
         destinos = ()
-        elegido = ordenes.destino_ruta if panel_actual == "ruta" else None
+        elegido = None
+        if panel_actual == "ruta":
+            elegido = ordenes.destino_ruta or ordenes.origen_ruta
+            if ordenes.modo_ruta == "origen":
+                elegido = ordenes.origen_ruta
         if panel_actual == "principal" and ordenes.reparando:
             reparacion = ordenes.reparaciones
             reparacion.actualizar()
@@ -415,13 +419,11 @@ def dibujar_partida(
 def lineas_consulta(red, estado, rutas_ge):
     if red == "GE":
         if not rutas_ge:
-            return ["Marca un origen y un destino distintos."]
-        lineas = ["Verde: a pie · Azul: moto", ""]
-        for medio, nombre in (("pie", "A pie"), ("moto", "Moto")):
+            return []
+        lineas = []
+        for medio, nombre in (("pie", "A pie · verde en el mapa"), ("moto", "Moto · azul en el mapa")):
             resultado = rutas_ge[medio]
             lineas.extend(formatear_resultado(resultado, nombre).splitlines())
-            if not resultado.hay_ruta:
-                lineas.append("Las conexiones habilitadas no forman un camino completo.")
             lineas.append("")
         return lineas
 
@@ -434,6 +436,8 @@ def lineas_consulta(red, estado, rutas_ge):
         f"Tiempo estimado: {ruta['tiempo']:g} s",
         f"Costo: {ruta['costo']:g} · Peligro: {ruta['peligro']:g}",
         ruta["explicacion"],
+        "",
+        "Para mover soldados, abre Elevado · GE.",
     ]
 
 
@@ -477,7 +481,7 @@ def dibujar_filas_convoy(pantalla, fuente, panel, maquinas, scroll, iconos):
 
 def dibujar_panel_partida(
     pantalla, fuente, panel, red, estado, ordenes, panel_actual, filtro, solo_operaciones,
-    lineas, scroll, visibles, sugerencia, iconos, registro,
+    lineas, scroll, visibles, sugerencia, iconos, registro, rutas_ge,
 ):
     pygame.draw.rect(pantalla, "white", panel, border_radius=12)
     pantalla.set_clip(panel)
@@ -496,9 +500,9 @@ def dibujar_panel_partida(
     elif panel_actual == "registro":
         registro.actualizar(ordenes, solo_operaciones, fuente, panel.width - 32)
         registro.dibujar(pantalla, fuente, panel, filtro, solo_operaciones)
+    elif red == "GE":
+        ordenes.dibujar_consulta(pantalla, fuente, rutas_ge, lineas, scroll)
     else:
-        if red == "GE":
-            ordenes.dibujar_marcadores(pantalla, fuente)
         if len(lineas) > visibles:
             texto(pantalla, fuente, "Rueda para recorrer", (x, panel.bottom - 25))
         for i, linea in enumerate(lineas[scroll : scroll + visibles]):
@@ -681,7 +685,8 @@ def abrir_visor():
                         if panel_actual == "principal" and red_partida == "GM":
                             maximo = max(0, len(estado.maquinas) - filas_convoy(distribucion.panel))
                         else:
-                            maximo = max(0, len(lineas_panel) - distribucion.lineas_panel)
+                            visibles = ordenes.lineas_consulta if red_partida == "GE" else distribucion.lineas_panel
+                            maximo = max(0, len(lineas_panel) - visibles)
                         scroll_panel = max(0, min(scroll_panel - evento.y, maximo))
                 if clic:
                     pestana = next((
@@ -711,7 +716,8 @@ def abrir_visor():
                         ordenes.clic(pos, centros_por_red["GE"])
                         estado = motor.snapshot()
                     elif red_partida == "GE" and panel_actual == "ruta":
-                        ordenes.clic_ruta(pos, centros_por_red["GE"])
+                        if ordenes.clic_ruta(pos, centros_por_red["GE"], estado.puentes):
+                            panel_actual = "principal"
                         scroll_panel = 0
             elif pantalla_actual == "pausa" and clic:
                 if distribucion.continuar.collidepoint(pos):
@@ -771,6 +777,8 @@ def abrir_visor():
                     for linea in ajustar_lineas(mensaje, fuente, panel.width - 32)
                 ]
             visibles = distribucion.lineas_panel
+            if panel_actual == "ruta" and red_partida == "GE":
+                visibles = ordenes.lineas_consulta
             total = len(lineas_panel)
             if panel_actual == "principal" and red_partida == "GM":
                 total = len(estado.maquinas)
@@ -779,7 +787,7 @@ def abrir_visor():
             dibujar_panel_partida(
                 pantalla, fuente, panel, red_partida, estado, ordenes, panel_actual,
                 distribucion.filtro, solo_operaciones, lineas_panel, scroll_panel,
-                visibles, indicacion.accion, iconos, registro,
+                visibles, indicacion.accion, iconos, registro, rutas_ge,
             )
             dibujar_indicacion(pantalla, fuente, negrita, distribucion.pie, indicacion, retrato)
             if pantalla_actual == "partida":
